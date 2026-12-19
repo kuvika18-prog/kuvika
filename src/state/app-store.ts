@@ -44,7 +44,7 @@ export interface AppState extends PersistedState {
   balcaoEvents: BalcaoEvent[];
 }
 
-const STORAGE_KEY = "kuvika.demo.v1";
+const STORAGE_KEY = "kuvika.preferences.v1";
 
 const defaults: PersistedState = {
   session: null,
@@ -141,7 +141,7 @@ export const appStore = {
       hydrated: true,
     };
     // Remove qualquer sessão ou registo fictício deixado por versões de demonstração.
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* storage opcional */ }
+    try { window.localStorage.removeItem("kuvika.demo.v1"); } catch { /* storage opcional */ }
     persist();
     for (const l of listeners) l();
   },
