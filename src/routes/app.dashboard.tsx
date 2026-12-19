@@ -163,6 +163,12 @@ function DashboardPage() {
             <div className="h-64 p-5">
               {weekly.isPending ? (
                 <Skeleton className="size-full" />
+              ) : (weekly.data ?? []).length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center text-center">
+                  <FileText className="size-8 text-muted-foreground" aria-hidden />
+                  <p className="mt-3 text-sm font-medium">Sem comprovativos nos últimos 7 dias</p>
+                  <p className="mt-1 text-xs text-muted-foreground">O gráfico será preenchido quando existirem registos reais.</p>
+                </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={weekly.data ?? []} barGap={4}>
@@ -187,6 +193,8 @@ function DashboardPage() {
           <PanelHeader title="Atividade em Tempo Real" />
           {activity.isPending ? (
             <TableSkeleton rows={5} />
+          ) : (activity.data ?? []).length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-muted-foreground">Ainda não existem eventos registados para esta empresa.</p>
           ) : (
             <ol className="divide-y px-5">
               {(activity.data ?? []).map((item) => {
