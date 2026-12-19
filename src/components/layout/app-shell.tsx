@@ -226,7 +226,6 @@ function Topbar({ portal, user }: { portal: UserRole; user: User }) {
 
 function BusinessActions() {
   const status = useAppStore((s) => s.whatsapp.status);
-  const balcao = useAppStore((s) => s.balcaoMode);
   const pill = WHATSAPP_PILL[status];
   return (
     <>
