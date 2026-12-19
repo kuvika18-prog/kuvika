@@ -74,7 +74,7 @@ function WhatsAppPage() {
 
   const requestConnection = async (method: "qr" | "pairing_code") => {
     if (!company?.id) { toast.error("Não foi encontrada uma empresa associada à conta."); return; }
-    if (method === "pairing_code" && phone.replace(/\\D/g, "").length < 9) {
+    if (method === "pairing_code" && phone.replace(/\D/g, "").length < 9) {
       toast.error("Indique o número completo com indicativo internacional, por exemplo +244."); return;
     }
     setRequesting(true);
