@@ -163,7 +163,6 @@ export interface BankAccount {
   accountType?: "iban" | "multicaixa_phone";
   /** Número nacional angolano de 9 dígitos, quando accountType=multicaixa_phone. */
   phoneNumber?: string;
-  primary: boolean;
   status: "ativa" | "inativa";
 }
 
