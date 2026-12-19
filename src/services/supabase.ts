@@ -134,7 +134,7 @@ function toReceipt(row: any): Receipt {
   const findings: string[] = Array.isArray(certificate.findings) ? certificate.findings : [];
   const warnings: string[] = Array.isArray(certificate.warnings) ? certificate.warnings : [];
   const status: ReceiptStatus = row.status === "em_analise" ? "pendente" : row.status;
-  const checks = [
+  const checks: Receipt["analysis"]["checks"] = [
     ...findings.map((value: string, index: number) => ({
       id: `finding-${index}`, label: "Verificação", value, state: "ok" as const,
     })),
