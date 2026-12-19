@@ -95,14 +95,6 @@ export interface FileRoutesByFullPath {
   '/app/reconciliation': typeof AppReconciliationRoute
   '/app/whatsapp': typeof AppWhatsappRoute
   '/app/settings': typeof AppSettingsRoute
-  '/app/receipts': typeof AppReceiptsRoute
-  '/app/reconciliation': typeof AppReconciliationRoute
-  '/app/whatsapp': typeof AppWhatsappRoute
-  '/app/settings': typeof AppSettingsRoute
-  '/app/receipts': typeof AppReceiptsRoute
-  '/app/reconciliation': typeof AppReconciliationRoute
-  '/app/whatsapp': typeof AppWhatsappRoute
-  '/app/settings': typeof AppSettingsRoute
   '/accountant/': typeof AccountantIndexRoute
   '/app/': typeof AppIndexRoute
 }
@@ -111,6 +103,10 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/app/dashboard': typeof AppDashboardRoute
+  '/app/receipts': typeof AppReceiptsRoute
+  '/app/reconciliation': typeof AppReconciliationRoute
+  '/app/whatsapp': typeof AppWhatsappRoute
+  '/app/settings': typeof AppSettingsRoute
   '/accountant': typeof AccountantIndexRoute
   '/app': typeof AppIndexRoute
 }
@@ -122,6 +118,10 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/app/dashboard': typeof AppDashboardRoute
+  '/app/receipts': typeof AppReceiptsRoute
+  '/app/reconciliation': typeof AppReconciliationRoute
+  '/app/whatsapp': typeof AppWhatsappRoute
+  '/app/settings': typeof AppSettingsRoute
   '/accountant/': typeof AccountantIndexRoute
   '/app/': typeof AppIndexRoute
 }
@@ -138,10 +138,6 @@ export interface FileRouteTypes {
     | '/app/reconciliation'
     | '/app/whatsapp'
     | '/app/settings'
-    | '/app/receipts'
-    | '/app/reconciliation'
-    | '/app/whatsapp'
-    | '/app/settings'
     | '/accountant/'
     | '/app/'
   fileRoutesByTo: FileRoutesByTo
@@ -154,6 +150,10 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/app/dashboard'
+    | '/app/receipts'
+    | '/app/reconciliation'
+    | '/app/whatsapp'
+    | '/app/settings'
     | '/accountant/'
     | '/app/'
   fileRoutesById: FileRoutesById
