@@ -129,36 +129,61 @@ function currentCompanyId(): string | undefined {
 
 function toReceipt(row: any): Receipt {
   const metadata = row.metadata_analysis ?? {};
-  const status: ReceiptStatus =
-    row.status === "em_analise" ? "pendente" : row.status;
+  const certificate = row.certificado_auditoria ?? {};
+  const extracted = certificate.extracted ?? {};
+  const findings: string[] = Array.isArray(certificate.findings) ? certificate.findings : [];
+  const warnings: string[] = Array.isArray(certificate.warnings) ? certificate.warnings : [];
+  const status: ReceiptStatus = row.status === "em_analise" ? "pendente" : row.status;
+  const checks = [
+    ...findings.map((value: string, index: number) => ({
+      id: `finding-${index}`, label: "Verificação", value, state: "ok" as const,
+    })),
+    ...warnings.map((value: string, index: number) => ({
+      id: `warning-${index}`, label: "Atenção", value, state: "atencao" as const,
+    })),
+  ];
+  if (certificate.status === "fraude") {
+    checks.unshift({ id: "audit-status", label: "Parecer automático", value: "Revisão necessária", state: "alerta" as const });
+  }
+  const metadataSummary = [
+    metadata.producer ? `Producer: ${metadata.producer}` : null,
+    metadata.creator ? `Creator: ${metadata.creator}` : null,
+    metadata.author ? `Author: ${metadata.author}` : null,
+  ].filter(Boolean).join(" · ");
+  const duplicate = findings.some((value) => /já consta no histórico|já foi recebido anteriormente/i.test(value));
+  const bankMatched = findings.some((value) => /IBAN beneficiário conferido/i.test(value));
   return {
     id: row.id,
     receivedAt: row.received_at,
     customerName: row.customer_name ?? "Cliente não identificado",
     customerPhone: row.customer_phone ?? "",
     bank: (row.bank_code ?? "OUTRO") as BankCode,
-    channel: row.payment_method ?? row.bank_code ?? "Não identificado",
-    method: row.payment_method ?? "transferencia",
-    reference: row.reference ?? "Sem referência",
-    amount: Number(row.amount),
+    channel: certificate.bank ?? row.payment_method ?? row.bank_code ?? "Não identificado",
+    method: row.payment_method ?? "outro",
+    reference: row.reference ?? extracted.reference ?? "Sem referência",
+    amount: row.amount == null ? 0 : Number(row.amount),
     status,
     fileName: row.file_name ?? "Comprovativo",
-    fileSizeKb: 0,
+    fileSizeKb: Math.round(Number(row.file_size_bytes ?? 0) / 1024),
     filePath: row.file_path ?? null,
     mimeType: row.mime_type ?? null,
     analysis: {
-      riskScore: row.fraud_score ?? null,
+      riskScore: row.fraud_score ?? certificate.score ?? null,
       sha256: row.file_sha256 ?? "Ainda não calculado",
-      pdfProducer: metadata.pdfProducer ?? "Ainda não analisado",
-      pdfMetadata: metadata.pdfMetadata ?? "Ainda não analisado",
-      createdAt: metadata.createdAt ?? "",
-      modifiedAt: metadata.modifiedAt ?? "",
-      destinationIban: metadata.destinationIban ?? "",
-      destinationBank: metadata.destinationBank ?? row.bank_code ?? "",
-      duplicateCheck: metadata.duplicateCheck ?? "Pendente",
-      bankMatch: metadata.bankMatch ?? "Pendente",
-      checks: metadata.checks ?? [],
-      stages: metadata.stages ?? [],
+      pdfProducer: metadata.producer ?? "Não identificado",
+      pdfMetadata: metadataSummary || "Metadados não disponíveis",
+      createdAt: metadata.creation_date ?? "",
+      modifiedAt: metadata.modification_date ?? "",
+      destinationIban: row.destination_iban ?? extracted.destination_iban ?? "",
+      destinationBank: certificate.bank ?? row.bank_code ?? "",
+      duplicateCheck: duplicate ? "Duplicado identificado" : "Sem duplicado encontrado",
+      bankMatch: bankMatched ? "IBAN conferido" : "Pendente de confirmação",
+      checks,
+      stages: [
+        { label: "Filtro documental", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
+        { label: "Extração e auditoria", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
+        { label: "Confirmação bancária", at: null, state: "pendente" as const },
+      ],
     },
   };
 }
