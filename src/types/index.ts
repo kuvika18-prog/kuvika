@@ -103,6 +103,7 @@ export interface Receipt {
   auditStatus?: "aprovado" | "fraude" | "revisao_manual" | "talao_antigo" | null;
   auditSignals?: AuditSignal[];
   auditFeedback?: AuditFeedback | null;
+  reconciliationStatus?: ReconciliationStatus;
 }
 
 export interface BankTransaction {
