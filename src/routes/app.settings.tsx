@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { PageHeader, Panel, PanelHeader } from "@/components/shared/ui-blocks";
@@ -8,8 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCurrentCompany } from "@/hooks/use-session";
 import { companyService } from "@/services";
-import type { Company } from "@/types";
-import { useAppStore } from "@/state/app-store";
+import { supabase } from "@/lib/supabase";
+import type { BankAccount, Company } from "@/types";
 
 export const Route = createFileRoute("/app/settings")({
   head: () => ({ meta: [{ title: "Configurações — Kuvika" }] }),
@@ -18,12 +18,35 @@ export const Route = createFileRoute("/app/settings")({
 
 function SettingsPage() {
   const company = useCurrentCompany();
-  const bankAccounts = useAppStore((s) => s.bankAccounts);
+  const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [form, setForm] = useState(company);
+  const [accountType, setAccountType] = useState<"iban" | "multicaixa_phone">("iban");
   const [bank, setBank] = useState("BAI");
   const [holder, setHolder] = useState("");
   const [iban, setIban] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => { setForm(company); }, [company]);
+
+  const loadBankAccounts = useCallback(async () => {
+    if (!company?.id) return;
+    const { data, error } = await supabase.from("bank_accounts").select("*")
+      .eq("company_id", company.id).order("created_at");
+    if (error) throw error;
+    setBankAccounts((data ?? []).map((row: any) => ({
+      id: row.id, bank: row.bank_code, holder: row.holder_name,
+      accountType: row.account_type ?? "iban", iban: row.iban ?? "",
+      phoneNumber: row.phone_number ?? "", primary: row.is_primary,
+      status: row.is_active ? "ativa" : "inativa",
+    })));
+  }, [company?.id]);
+
+  useEffect(() => {
+    void loadBankAccounts().catch((error) => {
+      toast.error(error instanceof Error ? error.message : "Não foi possível carregar as contas.");
+    });
+  }, [loadBankAccounts]);
 
   if (!company) return <><PageHeader title="Configurações" subtitle="Dados da empresa" /><p className="text-sm text-muted-foreground">Esta conta ainda não está associada a uma empresa.</p></>;
 
@@ -31,22 +54,47 @@ function SettingsPage() {
   const saveCompany = async () => {
     if (!form) return;
     setSaving(true);
-    try { await companyService.update("", form); toast.success("Dados da empresa atualizados."); }
+    try { await companyService.update("", form); toast.success("Dados da empresa actualizados."); }
     catch (error) { toast.error(error instanceof Error ? error.message : "Não foi possível guardar."); }
     finally { setSaving(false); }
   };
+
   const addAccount = async () => {
-    if (!holder.trim() || !iban.trim()) { toast.error("Preencha o titular e o IBAN."); return; }
+    if (!holder.trim()) { toast.error("Preencha o titular da conta."); return; }
     try {
-      await companyService.addBankAccount({ bank, holder, iban, primary: bankAccounts.length === 0, status: "ativa" });
-      toast.success("Conta bancária adicionada.");
-      setHolder(""); setIban("");
-    } catch (error) { toast.error(error instanceof Error ? error.message : "Não foi possível adicionar a conta."); }
+      if (accountType === "multicaixa_phone") {
+        let normalized = phoneNumber.replace(/\D/g, "");
+        if (normalized.startsWith("244") && normalized.length === 12) normalized = normalized.slice(3);
+        if (!/^9\d{8}$/.test(normalized)) {
+          toast.error("Introduza um número Multicaixa Express angolano válido com 9 dígitos.");
+          return;
+        }
+        const { error } = await supabase.from("bank_accounts").insert({
+          company_id: company.id, bank_code: "MCX", holder_name: holder.trim(),
+          account_type: "multicaixa_phone", iban: null, phone_number: normalized,
+          is_primary: bankAccounts.length === 0, is_active: true,
+        });
+        if (error) throw error;
+        toast.success("Número Multicaixa Express adicionado.");
+        setPhoneNumber("");
+      } else {
+        if (!iban.trim()) { toast.error("Preencha o IBAN."); return; }
+        await companyService.addBankAccount({
+          bank, holder: holder.trim(), iban: iban.trim(), primary: bankAccounts.length === 0, status: "ativa",
+        });
+        toast.success("Conta bancária adicionada.");
+        setIban("");
+      }
+      setHolder("");
+      await loadBankAccounts();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível adicionar a conta.");
+    }
   };
 
   return (
     <>
-      <PageHeader title="Configurações" subtitle="Gerir os dados e as contas bancárias da empresa." />
+      <PageHeader title="Configurações" subtitle="Gerir os dados da empresa e as contas de recebimento." />
       <Panel>
         <PanelHeader title="Dados da empresa" />
         <div className="grid gap-4 p-5 md:grid-cols-2">
@@ -57,17 +105,61 @@ function SettingsPage() {
         </div>
       </Panel>
       <Panel>
-        <PanelHeader title="Contas bancárias" description="Os IBANs são visíveis apenas a proprietários e gestores autorizados." />
+        <PanelHeader title="Contas de recebimento" description="Cadastre os IBANs e os números Multicaixa Express oficiais da empresa. Os dados são isolados por empresa." />
         <div className="space-y-3 p-5">
-          {bankAccounts.map((account) => <div key={account.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
-            <div><p className="font-medium">{account.bank} · {account.holder}</p><p className="text-sm text-muted-foreground">{account.iban}</p></div>
-            <div className="flex gap-2"><Button size="sm" variant="outline" onClick={async () => { try { await companyService.setPrimaryAccount(account.id); toast.success("Conta principal atualizada."); } catch (e) { toast.error(e instanceof Error ? e.message : "Erro."); } }}>Definir principal</Button><Button size="sm" variant="ghost" onClick={async () => { try { await companyService.removeBankAccount(account.id); toast.success("Conta removida."); } catch (e) { toast.error(e instanceof Error ? e.message : "Erro."); } }}>Remover</Button></div>
-          </div>)}
-          <div className="grid gap-3 border-t pt-4 md:grid-cols-3">
-            <div className="space-y-2"><Label>Banco</Label><Select value={bank} onValueChange={setBank}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="BAI">BAI</SelectItem><SelectItem value="BFA">BFA</SelectItem><SelectItem value="ATL">Atlântico</SelectItem><SelectItem value="BIC">BIC</SelectItem><SelectItem value="OUTRO">Outro</SelectItem></SelectContent></Select></div>
-            <div className="space-y-2"><Label>Titular</Label><Input value={holder} onChange={(e) => setHolder(e.target.value)} /></div>
-            <div className="space-y-2"><Label>IBAN</Label><Input value={iban} onChange={(e) => setIban(e.target.value)} /></div>
-            <div className="md:col-span-3"><Button onClick={() => void addAccount()}>Adicionar conta</Button></div>
+          {bankAccounts.map((account) => (
+            <div key={account.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <p className="font-medium">{account.accountType === "multicaixa_phone" ? "Multicaixa Express" : account.bank} · {account.holder}</p>
+                <p className="text-sm text-muted-foreground">{account.accountType === "multicaixa_phone" ? account.phoneNumber : account.iban}</p>
+                {account.primary && <p className="text-xs text-emerald-700">Conta principal</p>}
+              </div>
+              <div className="flex gap-2">
+                {!account.primary && <Button size="sm" variant="outline" onClick={async () => {
+                  try {
+                    const { error } = await supabase.from("bank_accounts").update({ is_primary: false }).eq("company_id", company.id);
+                    if (error) throw error;
+                    const { error: setError } = await supabase.from("bank_accounts").update({ is_primary: true }).eq("id", account.id).eq("company_id", company.id);
+                    if (setError) throw setError;
+                    await loadBankAccounts();
+                    toast.success("Conta principal actualizada.");
+                  } catch (error) { toast.error(error instanceof Error ? error.message : "Erro ao actualizar conta."); }
+                }}>Definir principal</Button>}
+                <Button size="sm" variant="ghost" onClick={async () => {
+                  try {
+                    await companyService.removeBankAccount(account.id);
+                    await loadBankAccounts();
+                    toast.success("Conta removida.");
+                  } catch (error) { toast.error(error instanceof Error ? error.message : "Erro ao remover conta."); }
+                }}>Remover</Button>
+              </div>
+            </div>
+          ))}
+          <div className="grid gap-3 border-t pt-4 md:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Tipo de conta</Label>
+              <Select value={accountType} onValueChange={(value) => setAccountType(value as "iban" | "multicaixa_phone")}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="iban">IBAN bancário</SelectItem>
+                  <SelectItem value="multicaixa_phone">Multicaixa Express (telefone)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2"><Label>Titular / Nome do beneficiário</Label><Input value={holder} onChange={(e) => setHolder(e.target.value)} placeholder="Nome oficial da empresa" /></div>
+            {accountType === "iban" ? (
+              <>
+                <div className="space-y-2"><Label>Banco</Label><Select value={bank} onValueChange={setBank}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="BAI">BAI</SelectItem><SelectItem value="BFA">BFA</SelectItem><SelectItem value="ATL">Atlântico</SelectItem><SelectItem value="BIC">BIC</SelectItem><SelectItem value="OUTRO">Outro</SelectItem></SelectContent></Select></div>
+                <div className="space-y-2"><Label>IBAN</Label><Input value={iban} onChange={(e) => setIban(e.target.value)} placeholder="AO06..." /></div>
+              </>
+            ) : (
+              <div className="space-y-2">
+                <Label>Número Multicaixa Express</Label>
+                <Input value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} placeholder="923456789" />
+                <p className="text-xs text-muted-foreground">Introduza os 9 dígitos angolanos. Também pode inserir o indicativo +244.</p>
+              </div>
+            )}
+            <div className="md:col-span-2"><Button onClick={() => void addAccount()}>Adicionar conta</Button></div>
           </div>
         </div>
       </Panel>
