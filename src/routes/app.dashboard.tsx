@@ -159,7 +159,7 @@ function DashboardPage() {
           </Panel>
 
           <Panel>
-            <PanelHeader title="Recebimentos dos últimos 7 dias" description="Movimentos registados na sua conta, em Kz." />
+            <PanelHeader title="Comprovativos recebidos nos últimos 7 dias" description="Movimentos registados na sua conta, em Kz." />
             <div className="h-64 p-5">
               {weekly.isPending ? (
                 <Skeleton className="size-full" />
