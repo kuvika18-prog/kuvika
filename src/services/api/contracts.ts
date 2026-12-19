@@ -37,6 +37,8 @@ export interface RegisterInput {
 }
 
 export interface AuthService {
+  restoreSession(): Promise<void>;
+  resetPasswordForEmail(email: string): Promise<void>;
   login(input: LoginInput): Promise<User>;
   register(input: RegisterInput): Promise<User>;
   logout(): Promise<void>;
@@ -68,7 +70,7 @@ export interface ReconciliationService {
   runAutomatic(): Promise<void>;
   linkManually(transactionId: string, receiptId: string): Promise<void>;
   unlink(transactionId: string): Promise<void>;
-  importStatement(file: { name: string; size: number }): Promise<BankStatement>;
+  importStatement(file: File): Promise<BankStatement>;
   reset(): Promise<void>;
 }
 
