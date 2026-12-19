@@ -6,7 +6,7 @@ import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AuthLayout } from "@/components/auth/auth-layout";
-import { DemoNotice, Field } from "@/components/shared/ui-blocks";
+import { Field } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -67,9 +67,7 @@ function LoginPage() {
     }
   });
 
-  const fillDemo = (email: string) => {
-    form.reset({ email, password: "demo1234" });
-  };
+
 
   return (
     <AuthLayout>
@@ -128,23 +126,6 @@ function LoginPage() {
         </Button>
       </form>
 
-      <div className="mt-6 rounded-xl border bg-card p-4">
-        <p className="text-sm font-medium text-foreground">Contas de demonstração</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">Preenche o formulário com um perfil de exemplo.</p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => fillDemo("empresa@kuvika.ao")}>
-            Empresa
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => fillDemo("contabilista@kuvika.ao")}>
-            Contabilista
-          </Button>
-        </div>
-      </div>
-
-      <DemoNotice className="mt-4">
-        Ambiente de demonstração: a autenticação é simulada e nenhuma palavra-passe é guardada.
-      </DemoNotice>
-
       <p className="mt-6 text-center text-sm text-muted-foreground">
         Ainda não tem conta?{" "}
         <Link to="/register" className="font-medium text-foreground underline-offset-4 hover:underline">
@@ -157,7 +138,7 @@ function LoginPage() {
           <DialogHeader>
             <DialogTitle>Recuperar palavra-passe</DialogTitle>
             <DialogDescription>
-              Indique o email da sua conta. Nesta demonstração não é enviado nenhum email.
+              Indique o email associado à sua conta para receber as instruções de recuperação.
             </DialogDescription>
           </DialogHeader>
           <Field label="Email" htmlFor="forgot-email">
@@ -169,9 +150,14 @@ function LoginPage() {
             </Button>
             <Button
               disabled={!/^\S+@\S+\.\S+$/.test(forgotEmail)}
-              onClick={() => {
-                setForgotOpen(false);
-                toast.success("Pedido de recuperação registado (simulado)");
+              onClick={async () => {
+                try {
+                  await authService.resetPasswordForEmail(forgotEmail);
+                  setForgotOpen(false);
+                  toast.success("Enviámos as instruções de recuperação para o seu email.");
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : "Não foi possível enviar o email.");
+                }
               }}
             >
               Enviar instruções
