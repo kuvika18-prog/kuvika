@@ -47,7 +47,7 @@ import type { User, UserRole, WhatsAppStatus } from "@/types";
 import { initials } from "@/utils/format";
 import { ACCOUNTANT_NAV, BUSINESS_NAV } from "./nav-config";
 
-const HOME: Record<UserRole, "/app/dashboard" | "/accountant/companies"> = {
+type PortalRole = Exclude<UserRole, "super_admin">;\n\nconst HOME: Record<PortalRole, "/app/dashboard" | "/accountant/companies"> = {
   empresa: "/app/dashboard",
   contabilista: "/accountant/companies",
 };
@@ -77,7 +77,7 @@ function PortalSkeleton() {
 }
 
 /** Proteção de rotas com sessão Supabase Auth. */
-export function AppShell({ portal }: { portal: UserRole }) {
+export function AppShell({ portal }: { portal: PortalRole }) {
   const hydrated = useAppStore((s) => s.hydrated);
   const session = useAppStore((s) => s.session);
   const user = useCurrentUser();
@@ -119,7 +119,7 @@ function useLogout() {
   };
 }
 
-function PortalSidebar({ portal, user }: { portal: UserRole; user: User }) {
+function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
   const { state, isMobile, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -198,7 +198,7 @@ function PortalSidebar({ portal, user }: { portal: UserRole; user: User }) {
   );
 }
 
-function Topbar({ portal, user }: { portal: UserRole; user: User }) {
+function Topbar({ portal, user }: { portal: PortalRole; user: User }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const items = portal === "empresa" ? BUSINESS_NAV : ACCOUNTANT_NAV;
   const current = items.find((i) => pathname.startsWith(i.to));
@@ -279,10 +279,10 @@ function NotificationsButton() {
   );
 }
 
-function UserMenu({ portal, user }: { portal: UserRole; user: User }) {
+function UserMenu({ portal, user }: { portal: PortalRole; user: User }) {
   const navigate = useNavigate();
   const logout = useLogout();
-  const other: UserRole = portal === "empresa" ? "contabilista" : "empresa";
+  const other: PortalRole = portal === "empresa" ? "contabilista" : "empresa";
   const canSwitch = user.roles.includes(other);
 
   const trigger: ReactNode = (
