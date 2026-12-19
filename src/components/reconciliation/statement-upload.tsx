@@ -12,7 +12,7 @@ import { formatDateTime, formatFileSize } from "@/utils/format";
 const ACCEPTED = [".csv", ".xls", ".xlsx"];
 const BANK_TAGS = ["BAI", "BFA", "BIC", "Atlântico"];
 
-/** Importação SIMULADA de extrato: o conteúdo do ficheiro não é lido nem enviado. */
+/** Envia o ficheiro original para o bucket privado do Supabase e regista a importação. */
 export function StatementUpload({ compact = false }: { compact?: boolean }) {
   const statement = useAppStore((s) => s.statement);
   const client = useQueryClient();
@@ -20,27 +20,24 @@ export function StatementUpload({ compact = false }: { compact?: boolean }) {
   const [dragging, setDragging] = useState(false);
   const [upload, setUpload] = useState<{ name: string; size: number; progress: number } | null>(null);
 
-  const start = (file: File) => {
+  const start = async (file: File) => {
     const lower = file.name.toLowerCase();
     if (!ACCEPTED.some((ext) => lower.endsWith(ext))) {
       toast.error("Formato não suportado", { description: "Use ficheiros CSV, XLS ou XLSX." });
       return;
     }
-    setUpload({ name: file.name, size: file.size, progress: 0 });
-    let progress = 0;
-    const timer = window.setInterval(() => {
-      progress = Math.min(100, progress + 12 + Math.round(Math.random() * 14));
-      setUpload({ name: file.name, size: file.size, progress });
-      if (progress < 100) return;
-      window.clearInterval(timer);
-      void reconciliationService.importStatement({ name: file.name, size: file.size }).then(async (s) => {
-        setUpload(null);
-        await client.invalidateQueries({ queryKey: queryKeys.reconciliation });
-        toast.success("Extrato importado (simulado)", {
-          description: `${s.movements} movimentos de demonstração carregados.`,
-        });
+    setUpload({ name: file.name, size: file.size, progress: 10 });
+    try {
+      await reconciliationService.importStatement(file);
+      setUpload(null);
+      await client.invalidateQueries({ queryKey: queryKeys.reconciliation });
+      toast.success("Ficheiro guardado no Supabase", {
+        description: "O extrato aguarda processamento pelo motor de conciliação.",
       });
-    }, 220);
+    } catch (error) {
+      setUpload(null);
+      toast.error(error instanceof Error ? error.message : "Não foi possível guardar o extrato.");
+    }
   };
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
