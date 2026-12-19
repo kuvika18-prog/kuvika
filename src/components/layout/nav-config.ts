@@ -21,7 +21,8 @@ export const BUSINESS_NAV = [
 export const ACCOUNTANT_NAV = [
   { to: "/accountant/companies", label: "Minhas Empresas", crumb: "Minhas Empresas", icon: Building2 },
   { to: "/accountant/monthly-close", label: "Fecho Mensal & Exportação", crumb: "Fecho Mensal", icon: FileSpreadsheet },
-  { to: "/accountant/requests", label: "Pendências & Solicitações", crumb: "Pendências", icon: FileText },\n  { to: "/accountant/referrals", label: "Indicações & Ganhos", crumb: "Indicações & Ganhos", icon: Gift },
+  { to: "/accountant/requests", label: "Pendências & Solicitações", crumb: "Pendências", icon: FileText },
+  { to: "/accountant/referrals", label: "Indicações & Ganhos", crumb: "Indicações & Ganhos", icon: Gift },
 ] as const satisfies readonly NavItem[];
 
 interface NavItem {
