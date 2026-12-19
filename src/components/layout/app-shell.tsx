@@ -47,7 +47,9 @@ import type { User, UserRole, WhatsAppStatus } from "@/types";
 import { initials } from "@/utils/format";
 import { ACCOUNTANT_NAV, BUSINESS_NAV } from "./nav-config";
 
-type PortalRole = Exclude<UserRole, "super_admin">;\n\nconst HOME: Record<PortalRole, "/app/dashboard" | "/accountant/companies"> = {
+type PortalRole = Exclude<UserRole, "super_admin">;
+
+const HOME: Record<PortalRole, "/app/dashboard" | "/accountant/companies"> = {
   empresa: "/app/dashboard",
   contabilista: "/accountant/companies",
 };
