@@ -75,7 +75,7 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
     ["IBAN de destino", a.destinationIban],
     ["Banco de destino", a.destinationBank],
     ["Nome do ordenante", receipt.customerName],
-    ["Valor transferido", formatKz(receipt.amount)],
+    ["Valor transferido", receipt.amount > 0 ? formatKz(receipt.amount) : "Por extrair"],
     ["Referência da transação", receipt.reference],
     ["Verificação de duplicados", a.duplicateCheck],
     ["Correspondência com extrato", a.bankMatch],
@@ -263,7 +263,9 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
         title={pending === "rejeitado" ? "Rejeitar este comprovativo?" : "Aprovar este comprovativo?"}
         description={pending === "rejeitado"
           ? `O comprovativo ${receipt.reference} de ${formatKz(receipt.amount)} ficará marcado como rejeitado.`
-          : `Confirme que verificou o pagamento de ${formatKz(receipt.amount)}. Esta decisão regista uma validação interna e não substitui a confirmação no extrato bancário.`}
+          : receipt.amount > 0
+            ? `Confirme que verificou o pagamento de ${formatKz(receipt.amount)}. Esta decisão regista uma validação interna e não substitui a confirmação no extrato bancário.`
+            : "O montante ainda não foi extraído. Confirme o valor no documento e no extrato bancário antes de aprovar."}
         confirmLabel={pending === "rejeitado" ? "Rejeitar" : "Aprovar"}
         destructive={pending === "rejeitado"}
         onConfirm={() => { if (pending) apply(pending); setPending(null); }}

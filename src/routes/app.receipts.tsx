@@ -69,7 +69,7 @@ function ReceiptsPage() {
                   <TableCell className="tnum">{formatDateTime(r.receivedAt)}</TableCell>
                   <TableCell className="font-medium">{r.customerName}</TableCell>
                   <TableCell>{r.bank}</TableCell><TableCell className="tnum">{r.reference}</TableCell>
-                  <TableCell className="tnum text-right">{formatKz(r.amount)}</TableCell>
+                  <TableCell className="tnum text-right">{r.amount > 0 ? formatKz(r.amount) : "Por extrair"}</TableCell>
                   <TableCell><ReceiptStatusBadge status={r.status} /></TableCell>
                   <TableCell className="text-right"><Button variant="outline" size="sm" onClick={() => setOpenId(r.id)}>Abrir análise</Button></TableCell>
                 </TableRow>)}

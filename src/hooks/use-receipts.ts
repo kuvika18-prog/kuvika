@@ -1,10 +1,45 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { queryKeys, receiptService } from "@/services";
+import { useAppStore } from "@/state/app-store";
+import { supabase } from "@/lib/supabase";
 import type { ReceiptStatus } from "@/types";
 
 export function useReceipts() {
-  return useQuery({ queryKey: queryKeys.receipts, queryFn: () => receiptService.list() });
+  const client = useQueryClient();
+  const companyId = useAppStore((state) => {
+    const userId = state.session?.userId;
+    return userId ? state.companies[userId]?.id : undefined;
+  });
+  const query = useQuery({ queryKey: queryKeys.receipts, queryFn: () => receiptService.list() });
+
+  useEffect(() => {
+    if (!companyId) return;
+    const channel = supabase
+      .channel(`receipts-live-${companyId}`)
+      .on("postgres_changes", {
+        event: "*",
+        schema: "public",
+        table: "receipts",
+        filter: `company_id=eq.${companyId}`,
+      }, () => {
+        void client.invalidateQueries({ queryKey: queryKeys.receipts });
+        void client.invalidateQueries({ queryKey: queryKeys.dashboardSummary });
+        void client.invalidateQueries({ queryKey: queryKeys.dashboardActivity });
+        void client.invalidateQueries({ queryKey: queryKeys.dashboardWeekly });
+      })
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.error("[KUVIKA-REALTIME] Falha na subscrição de comprovativos", { companyId, status });
+        }
+      });
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [client, companyId]);
+
+  return query;
 }
 
 const MESSAGES: Partial<Record<ReceiptStatus, string>> = {
@@ -22,6 +57,8 @@ export function useSetReceiptStatus() {
       await Promise.all([
         client.invalidateQueries({ queryKey: queryKeys.receipts }),
         client.invalidateQueries({ queryKey: queryKeys.reconciliation }),
+        client.invalidateQueries({ queryKey: queryKeys.dashboardSummary }),
+        client.invalidateQueries({ queryKey: queryKeys.dashboardWeekly }),
       ]);
       toast.success(MESSAGES[input.status] ?? "Estado atualizado", {
         description: "Alteração gravada na base de dados.",

@@ -120,7 +120,7 @@ function DashboardPage() {
                       <TableRow key={r.id}>
                         <TableCell className="pl-5 font-medium">{r.customerName}</TableCell>
                         <TableCell className="text-muted-foreground">{r.channel}</TableCell>
-                        <TableCell className="tnum text-right font-medium">{formatKz(r.amount)}</TableCell>
+                        <TableCell className="tnum text-right font-medium">{r.amount > 0 ? formatKz(r.amount) : "Por extrair"}</TableCell>
                         <TableCell className="tnum text-muted-foreground">{r.reference}</TableCell>
                         <TableCell>
                           <ReceiptStatusBadge status={r.status} />
