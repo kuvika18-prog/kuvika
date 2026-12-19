@@ -1,35 +1,17 @@
-/**
- * Ponto único de acesso aos serviços.
- * Nesta fase todos usam dados simulados; trocar aqui pelas implementações reais.
- */
-import type {
-  AccountantService,
-  AuthService,
-  CompanyService,
-  DashboardService,
-  ExportService,
-  ReceiptService,
-  ReconciliationService,
-  WhatsAppService,
-} from "./api/contracts";
-import { mockAuthService } from "./mock/auth";
 import {
-  mockCompanyService,
-  mockDashboardService,
-  mockReceiptService,
-  mockReconciliationService,
-  mockWhatsAppService,
-} from "./mock/business";
-import { mockAccountantService, mockExportService } from "./mock/accountant";
+  supabaseAccountantService, supabaseAuthService, supabaseCompanyService,
+  supabaseDashboardService, supabaseExportService, supabaseReceiptService,
+  supabaseReconciliationService, supabaseWhatsAppService,
+} from "./supabase";
 
-export const authService: AuthService = mockAuthService;
-export const dashboardService: DashboardService = mockDashboardService;
-export const receiptService: ReceiptService = mockReceiptService;
-export const reconciliationService: ReconciliationService = mockReconciliationService;
-export const whatsappService: WhatsAppService = mockWhatsAppService;
-export const companyService: CompanyService = mockCompanyService;
-export const accountantService: AccountantService = mockAccountantService;
-export const exportService: ExportService = mockExportService;
+export const authService = supabaseAuthService;
+export const dashboardService = supabaseDashboardService;
+export const receiptService = supabaseReceiptService;
+export const reconciliationService = supabaseReconciliationService;
+export const whatsappService = supabaseWhatsAppService;
+export const companyService = supabaseCompanyService;
+export const accountantService = supabaseAccountantService;
+export const exportService = supabaseExportService;
 
 export const queryKeys = {
   dashboardSummary: ["dashboard", "summary"] as const,
