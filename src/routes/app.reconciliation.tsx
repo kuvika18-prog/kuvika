@@ -6,7 +6,7 @@ import { PageHeader, Panel, PanelHeader, TableSkeleton } from "@/components/shar
 import { Button } from "@/components/ui/button";
 import { StatementUpload } from "@/components/reconciliation/statement-upload";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { dashboardService, queryKeys, reconciliationService } from "@/services";
+import { queryKeys, reconciliationService } from "@/services";
 import { formatDateTime, formatKz } from "@/utils/format";
 
 export const Route = createFileRoute("/app/reconciliation")({
@@ -16,8 +16,9 @@ export const Route = createFileRoute("/app/reconciliation")({
 });
 
 function ReconciliationPage() {
+  const search = Route.useSearch();
   const rows = useQuery({ queryKey: queryKeys.reconciliation, queryFn: () => reconciliationService.list() });
-  const matches = (rows.data ?? []).filter((r) => !Route.useSearch().q || r.transaction.reference.includes(Route.useSearch().q!));
+  const matches = (rows.data ?? []).filter((r) => !search.q || r.transaction.reference.includes(search.q));
   const reconciled = matches.filter((r) => r.status === "conciliado").length;
   const pending = matches.filter((r) => r.status !== "conciliado").length;
 
