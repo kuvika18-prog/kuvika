@@ -62,6 +62,7 @@ export interface DashboardService {
 
 export interface ReceiptService {
   list(): Promise<Receipt[]>;
+  getSignedUrl(path: string): Promise<string>;
   setStatus(id: string, status: ReceiptStatus): Promise<void>;
 }
 
