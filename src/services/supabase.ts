@@ -79,7 +79,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
 
   const companyRow = (memberships ?? [])
     .map((membership: any) => membership.companies as CompanyRow | null)
-    .find((company: CompanyRow | null) => company !== null);
+    .find((company: CompanyRow | null) => Boolean(company));
 
   const [whatsappResult, bankAccountsResult, settingsResult] = companyRow
     ? await Promise.all([
@@ -562,7 +562,7 @@ export const supabaseAccountantService: AccountantService = {
     const userId = appStore.getState().session?.userId;
     if (!userId) return [];
     const { data, error } = await supabase.from("company_members")
-      .select("role, companies!company_members_company_id_fkey(id,trade_name,nif,sector,province)")
+      .select("role, companies!company_members_company_id_fkey!inner(id,trade_name,nif,sector,province)")
       .eq("user_id", userId).eq("role", "accountant");
     if (error) throw error;
     return (data ?? []).map((item: any): AccountantCompany => ({
