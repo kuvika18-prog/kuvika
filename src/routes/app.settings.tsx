@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { PageHeader, Panel, PanelHeader } from "@/components/shared/ui-blocks";
@@ -29,7 +29,7 @@ function SettingsPage() {
 
   useEffect(() => { setForm(company); }, [company]);
 
-  const loadBankAccounts = async () => {
+  const loadBankAccounts = useCallback(async () => {
     if (!company?.id) return;
     const { data, error } = await supabase.from("bank_accounts").select("*")
       .eq("company_id", company.id).order("created_at");
@@ -40,13 +40,13 @@ function SettingsPage() {
       phoneNumber: row.phone_number ?? "", primary: row.is_primary,
       status: row.is_active ? "ativa" : "inativa",
     })));
-  };
+  }, [company?.id]);
 
   useEffect(() => {
-    if (company?.id) void loadBankAccounts().catch((error) => {
+    void loadBankAccounts().catch((error) => {
       toast.error(error instanceof Error ? error.message : "Não foi possível carregar as contas.");
     });
-  }, [company?.id]);
+  }, [loadBankAccounts]);
 
   if (!company) return <><PageHeader title="Configurações" subtitle="Dados da empresa" /><p className="text-sm text-muted-foreground">Esta conta ainda não está associada a uma empresa.</p></>;
 
