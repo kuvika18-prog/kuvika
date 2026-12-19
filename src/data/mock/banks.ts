@@ -44,9 +44,16 @@ export const BANKS: Record<BankCode, BankInfo> = {
     channel: "Multicaixa Express",
     method: "multicaixa_express",
   },
+  OUTRO: {
+    code: "OUTRO",
+    name: "Outro banco",
+    short: "Outro",
+    channel: "Outro canal",
+    method: "transferencia",
+  },
 };
 
-export const BANK_CODES: BankCode[] = ["BAI", "BFA", "ATL", "BIC", "MCX"];
+export const BANK_CODES: BankCode[] = ["BAI", "BFA", "ATL", "BIC", "MCX", "OUTRO"];
 
 export const METHOD_LABEL: Record<PaymentMethod, string> = {
   transferencia: "Transferência bancária",
