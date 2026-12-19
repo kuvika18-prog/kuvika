@@ -76,7 +76,8 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
   const { data: memberships, error: membershipError } = await supabase
     .from("company_members")
     .select("role, companies!company_members_company_id_fkey(*)")
-    .eq("user_id", authUser.id);
+    .eq("user_id", authUser.id)
+    .eq("link_status", "ativo");
   if (membershipError) throw membershipError;
 
   const companyRow = (memberships ?? [])
