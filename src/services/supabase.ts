@@ -71,6 +71,8 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
   if (profileError) throw profileError;
 
   const user = mapProfile(profile as ProfileRow);
+  const activeRole = user.roles[0];
+  if (!activeRole) throw new Error("Conta sem perfil atribuído.");
   const { data: memberships, error: membershipError } = await supabase
     .from("company_members")
     .select("role, companies!company_members_company_id_fkey(*)")
@@ -113,7 +115,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
       status: "desconectado", phoneNumber: "", lastConnectedAt: null,
       messagesReceived: 0, receiptsProcessed: 0,
     },
-    session: { userId: user.id, activeRole: user.roles[0] },
+    session: { userId: user.id, activeRole },
     hydrated: true,
   });
   return user;
@@ -369,8 +371,8 @@ export const supabaseReceiptService: ReceiptService = {
     const { data: auth } = await supabase.auth.getUser();
     const update: Record<string, unknown> = { status };
     if (status === "confirmado") {
-      update.verified_at = new Date().toISOString();
-      update.verified_by = auth.user?.id ?? null;
+      update["verified_at"] = new Date().toISOString();
+      update["verified_by"] = auth.user?.id ?? null;
     }
     const { error } = await supabase.from("receipts").update(update).eq("id", id);
     if (error) throw error;

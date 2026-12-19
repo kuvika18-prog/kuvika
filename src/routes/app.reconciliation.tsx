@@ -10,7 +10,7 @@ import { queryKeys, reconciliationService } from "@/services";
 import { formatDateTime, formatKz } from "@/utils/format";
 
 export const Route = createFileRoute("/app/reconciliation")({
-  validateSearch: (search: Record<string, unknown>) => ({ q: typeof search.q === "string" ? search.q : undefined }),
+  validateSearch: (search: Record<string, unknown>) => ({ q: typeof search["q"] === "string" ? search["q"] : undefined }),
   head: () => ({ meta: [{ title: "Conciliação Bancária — Kuvika" }] }),
   component: ReconciliationPage,
 });

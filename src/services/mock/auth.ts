@@ -78,6 +78,14 @@ export const mockAuthService: AuthService = {
     appStore.setState({ session: { ...session, activeRole: role } });
   },
 
+  async restoreSession() {
+    // A sessão de demonstração já vive no appStore; nada a restaurar.
+  },
+
+  async resetPasswordForEmail() {
+    throw new Error("Recuperação de palavra-passe indisponível no modo de demonstração.");
+  },
+
   findUser(userId) {
     return allUsers().find((u) => u.id === userId);
   },

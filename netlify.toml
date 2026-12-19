@@ -1,0 +1,6 @@
+# TanStack Start (via @lovable.dev/vite-tanstack-config + nitro) auto-selects the
+# Netlify preset on Netlify builds: static assets are written to `dist/` and the
+# SSR function to `.netlify/functions-internal/`. Publish `dist`, not `dist/client`.
+[build]
+  command = "bun run build"
+  publish = "dist"
