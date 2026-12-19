@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useCurrentCompany } from "@/hooks/use-session";
 import { companyService } from "@/services";
+import type { Company } from "@/types";
 import { useAppStore } from "@/state/app-store";
 
 export const Route = createFileRoute("/app/settings")({
@@ -26,7 +27,7 @@ function SettingsPage() {
 
   if (!company) return <><PageHeader title="Configurações" subtitle="Dados da empresa" /><p className="text-sm text-muted-foreground">Esta conta ainda não está associada a uma empresa.</p></>;
 
-  const update = (key: string, value: string) => setForm((old) => old ? ({ ...old, [key]: value }) : old);
+  const update = (key: keyof Company, value: string) => setForm((old) => old ? ({ ...old, [key]: value }) : old);
   const saveCompany = async () => {
     if (!form) return;
     setSaving(true);
