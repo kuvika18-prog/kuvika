@@ -142,8 +142,10 @@ function toReceipt(row: any): Receipt {
     status,
     fileName: row.file_name ?? "Comprovativo",
     fileSizeKb: 0,
+    filePath: row.file_path ?? null,
+    mimeType: row.mime_type ?? null,
     analysis: {
-      riskScore: row.fraud_score ?? 0,
+      riskScore: row.fraud_score ?? null,
       sha256: row.file_sha256 ?? "Ainda não calculado",
       pdfProducer: metadata.pdfProducer ?? "Ainda não analisado",
       pdfMetadata: metadata.pdfMetadata ?? "Ainda não analisado",
@@ -336,6 +338,11 @@ export const supabaseDashboardService: DashboardService = {
 };
 
 export const supabaseReceiptService: ReceiptService = {
+  async getSignedUrl(path: string) {
+    const { data, error } = await supabase.storage.from("kuvika-receipts").createSignedUrl(path, 60);
+    if (error) throw error;
+    return data.signedUrl;
+  },
   async list() {
     const companyId = currentCompanyId();
     if (!companyId) return [];
