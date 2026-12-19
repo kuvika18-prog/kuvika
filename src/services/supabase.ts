@@ -609,10 +609,10 @@ export const supabaseAccountantService: AccountantService = {
     const userId = appStore.getState().session?.userId;
     if (!userId) return [];
     const { data, error } = await supabase.from("accountant_referrals")
-      .select("*").eq("accountant_user_id", userId).order("created_at", { ascending: false });
+      .select("*, referred_company:companies!accountant_referrals_referred_company_id_fkey(trade_name)").eq("accountant_user_id", userId).order("created_at", { ascending: false });
     if (error) throw error;
     return (data ?? []).map((row: any) => ({
-      id: row.id, company: row.referred_company_id ?? "Convite pendente",
+      id: row.id, company: row.referred_company?.trade_name ?? "Convite pendente",
       joinedAt: row.created_at, status: row.status === "active" ? "ativa" : row.status === "paid" ? "ativa" : "em_avaliacao",
       commission: Number(row.commission_amount), paidAt: row.paid_at,
     }));
