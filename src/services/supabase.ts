@@ -368,9 +368,9 @@ export const supabaseReconciliationService: ReconciliationService = {
     if (txError) throw txError;
     if (receiptError) throw receiptError;
     if (matchError) throw matchError;
-    const receiptMap = new Map((receipts ?? []).map((r: any) => [r.id, toReceipt(r)]));
-    const matchMap = new Map((matches ?? []).map((m: any) => [m.bank_transaction_id, m]));
-    return (tx ?? []).map((row: any) => {
+    const receiptMap = new Map<string, Receipt>((receipts ?? []).map((r: any) => [r.id, toReceipt(r)] as [string, Receipt]));
+    const matchMap = new Map<string, any>((matches ?? []).map((m: any) => [m.bank_transaction_id, m] as [string, any]));
+    return (tx ?? []).map((row: any): Reconciliation => {
       const match: any = matchMap.get(row.id);
       const receipt = match?.receipt_id ? receiptMap.get(match.receipt_id) ?? null : null;
       return {
@@ -527,7 +527,7 @@ export const supabaseAccountantService: AccountantService = {
       .select("role, companies!company_members_company_id_fkey(id,trade_name,nif,sector,province)")
       .eq("user_id", userId).eq("role", "accountant");
     if (error) throw error;
-    return (data ?? []).map((item: any) => ({
+    return (data ?? []).map((item: any): AccountantCompany => ({
       id: item.companies.id, name: item.companies.trade_name, nif: item.companies.nif,
       sector: item.companies.sector, province: item.companies.province,
       movements: 0, progress: 0, status: "pendente", authorized: true,
