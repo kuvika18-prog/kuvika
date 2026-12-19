@@ -7,9 +7,9 @@ export interface User {
   phone: string;
   roles: UserRole[];
   /** Nome profissional e escritório, apenas para contabilistas. */
-  professionalName?: string;
-  office?: string;
-  referralCode?: string;
+  professionalName?: string | undefined;
+  office?: string | undefined;
+  referralCode?: string | undefined;
 }
 
 export interface Session {

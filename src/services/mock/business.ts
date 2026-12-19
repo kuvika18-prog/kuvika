@@ -45,6 +45,9 @@ export const mockReceiptService: ReceiptService = {
     await delay(350);
     appStore.setState((s) => ({ receiptStatus: { ...s.receiptStatus, [id]: status } }));
   },
+  async getSignedUrl() {
+    throw new Error("Os comprovativos de demonstração não têm ficheiro armazenado.");
+  },
 };
 
 export const mockReconciliationService: ReconciliationService = {
