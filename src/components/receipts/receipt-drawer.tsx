@@ -1,28 +1,17 @@
 import { useNavigate } from "@tanstack/react-router";
 import {
-  AlertTriangle,
-  Check,
-  CircleDashed,
-  Clock,
-  Download,
-  FileText,
-  Landmark,
-  ShieldAlert,
-  X,
-  ZoomIn,
-  ZoomOut,
+  AlertTriangle, Check, CircleDashed, Clock, Download, FileText,
+  Landmark, ShieldAlert, X, ZoomIn, ZoomOut,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { BrandLogo } from "@/components/shared/brand-logo";
 import { ReceiptStatusBadge, riskInfo, ToneBadge, type Tone } from "@/components/shared/status-badge";
-import { ConfirmDialog, DemoNotice } from "@/components/shared/ui-blocks";
+import { ConfirmDialog } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { BANKS, METHOD_LABEL } from "@/data/mock/banks";
 import { useSetReceiptStatus } from "@/hooks/use-receipts";
 import { cn } from "@/lib/utils";
-import { exportService } from "@/services";
+import { receiptService } from "@/services";
 import type { CheckState, Receipt, ReceiptStatus } from "@/types";
 import { formatDateTime, formatKz, formatTime } from "@/utils/format";
 
@@ -51,22 +40,38 @@ export function ReceiptDrawer({ receipt, onClose }: ReceiptDrawerProps) {
 function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => void }) {
   const [zoom, setZoom] = useState(100);
   const [pending, setPending] = useState<ReceiptStatus | null>(null);
+  const [signedUrl, setSignedUrl] = useState<string | null>(null);
+  const [fileLoading, setFileLoading] = useState(false);
   const navigate = useNavigate();
   const mutation = useSetReceiptStatus();
   const a = receipt.analysis;
-  const risk = riskInfo(a.riskScore);
+  const risk = a.riskScore === null ? null : riskInfo(a.riskScore);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSignedUrl(null);
+    if (!receipt.filePath) return;
+    setFileLoading(true);
+    void receiptService.getSignedUrl(receipt.filePath)
+      .then((url) => { if (!cancelled) setSignedUrl(url); })
+      .catch((error) => {
+        if (!cancelled) toast.error(error instanceof Error ? error.message : "Não foi possível abrir o ficheiro.");
+      })
+      .finally(() => { if (!cancelled) setFileLoading(false); });
+    return () => { cancelled = true; };
+  }, [receipt.id, receipt.filePath]);
 
   const apply = (status: ReceiptStatus) => {
     mutation.mutate({ id: receipt.id, status }, { onSuccess: onClose });
   };
 
   const details: [string, string][] = [
-    ["Integridade do ficheiro", a.checks[0]?.value ?? "—"],
+    ["Integridade do ficheiro", a.checks[0]?.value ?? "Ainda não analisado"],
     ["Hash SHA-256", a.sha256],
     ["Metadados PDF", a.pdfMetadata],
     ["Software de criação", a.pdfProducer],
-    ["Data de criação", formatDateTime(a.createdAt)],
-    ["Data de modificação", formatDateTime(a.modifiedAt)],
+    ["Data de criação", a.createdAt],
+    ["Data de modificação", a.modifiedAt],
     ["IBAN de destino", a.destinationIban],
     ["Banco de destino", a.destinationBank],
     ["Nome do ordenante", receipt.customerName],
@@ -89,12 +94,9 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
       </SheetHeader>
 
       <div className="grid flex-1 gap-6 overflow-y-auto bg-background p-6 lg:grid-cols-2">
-        {/* Coluna esquerda: documento */}
         <section aria-labelledby="doc-title" className="space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 id="doc-title" className="text-sm font-semibold text-foreground">
-              Comprovativo Original
-            </h3>
+            <h3 id="doc-title" className="text-sm font-semibold text-foreground">Comprovativo Original</h3>
             <div className="flex items-center gap-1">
               <Button variant="outline" size="icon" className="size-8" disabled={zoom <= 70} onClick={() => setZoom((z) => z - 15)} aria-label="Reduzir">
                 <ZoomOut className="size-4" aria-hidden />
@@ -103,55 +105,30 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
               <Button variant="outline" size="icon" className="size-8" disabled={zoom >= 160} onClick={() => setZoom((z) => z + 15)} aria-label="Ampliar">
                 <ZoomIn className="size-4" aria-hidden />
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="ml-1 h-8"
-                onClick={() => {
-                  const name = exportService.downloadReceiptPdf(receipt);
-                  toast.success("PDF de demonstração descarregado", { description: name });
-                }}
-              >
-                <Download className="size-4" aria-hidden />
-                Descarregar
+              <Button variant="outline" size="sm" className="ml-1 h-8" disabled={!signedUrl} onClick={() => {
+                if (signedUrl) window.open(signedUrl, "_blank", "noopener,noreferrer");
+              }}>
+                <Download className="size-4" aria-hidden /> Abrir original
               </Button>
             </div>
           </div>
 
-          <div className="h-[420px] overflow-auto rounded-xl border bg-muted p-4">
-            <div
-              className="relative mx-auto origin-top overflow-hidden rounded-md border bg-card p-6 shadow-card"
-              style={{ width: `${zoom * 3.2}px`, fontSize: `${zoom / 100}rem` }}
-            >
-              <span className="pointer-events-none absolute inset-0 grid place-items-center">
-                <span className="-rotate-[24deg] text-[2.2em] font-bold uppercase tracking-widest text-muted-foreground/15">
-                  Demonstração
-                </span>
-              </span>
-              <div className="flex items-center justify-between border-b pb-3">
-                <p className="text-[0.8em] font-semibold text-foreground">{BANKS[receipt.bank].name}</p>
-                <BrandLogo size="sm" showWordmark={false} />
+          <div className="flex min-h-[420px] items-center justify-center overflow-auto rounded-xl border bg-muted p-4">
+            {fileLoading ? (
+              <p className="text-sm text-muted-foreground">A obter acesso seguro ao documento…</p>
+            ) : signedUrl && receipt.mimeType?.startsWith("image/") ? (
+              <img src={signedUrl} alt={receipt.fileName} className="max-h-[520px] max-w-full origin-center object-contain" style={{ transform: `scale(${zoom / 100})` }} />
+            ) : signedUrl && receipt.mimeType === "application/pdf" ? (
+              <iframe src={signedUrl} title={receipt.fileName} className="h-[520px] w-full rounded-md bg-card" />
+            ) : (
+              <div className="max-w-sm text-center">
+                <FileText className="mx-auto size-10 text-muted-foreground" aria-hidden />
+                <p className="mt-3 text-sm font-medium text-foreground">Documento original indisponível</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  O ficheiro será apresentado aqui quando o backend o guardar no bucket privado.
+                </p>
               </div>
-              <p className="mt-4 text-[0.62em] uppercase tracking-wider text-muted-foreground">
-                Comprovativo de operação
-              </p>
-              <p className="tnum mt-1 text-[1.5em] font-semibold text-foreground">{formatKz(receipt.amount)}</p>
-              <dl className="mt-4 space-y-2 text-[0.72em]">
-                {[
-                  ["Ordenante", receipt.customerName],
-                  ["Beneficiário", "Restaurante Kamba, Lda."],
-                  ["IBAN de destino", a.destinationIban],
-                  ["N.º da operação", receipt.reference],
-                  ["Tipo", METHOD_LABEL[receipt.method]],
-                  ["Data / Hora", formatDateTime(receipt.receivedAt)],
-                ].map(([k, v]) => (
-                  <div key={k} className="flex justify-between gap-3 border-b border-dashed pb-1.5">
-                    <dt className="text-muted-foreground">{k}</dt>
-                    <dd className="tnum text-right font-medium text-foreground">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
+            )}
           </div>
 
           <dl className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 text-sm">
@@ -164,129 +141,119 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
               <dd className="tnum">{formatDateTime(receipt.receivedAt)}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Tamanho</dt>
-              <dd className="tnum">{receipt.fileSizeKb} KB · PDF · 1 página</dd>
+              <dt className="text-xs text-muted-foreground">Tipo de ficheiro</dt>
+              <dd>{receipt.mimeType ?? "Não identificado"}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Enviado por</dt>
-              <dd className="tnum">{receipt.customerPhone}</dd>
+              <dd className="tnum">{receipt.customerPhone || "Não identificado"}</dd>
             </div>
             <div>
               <dt className="text-xs text-muted-foreground">Canal</dt>
-              <dd>WhatsApp</dd>
+              <dd>{receipt.channel}</dd>
             </div>
           </dl>
         </section>
 
-        {/* Coluna direita: auditoria */}
         <section aria-labelledby="xray-title" className="space-y-4">
           <div className="flex items-center justify-between gap-2">
-            <h3 id="xray-title" className="text-sm font-semibold text-foreground">
-              Raio-X de Fraude
-            </h3>
-            <ToneBadge tone="info">Análise simulada</ToneBadge>
+            <h3 id="xray-title" className="text-sm font-semibold text-foreground">Raio-X de Fraude</h3>
+            <ToneBadge tone={risk ? risk.tone : "neutral"}>{risk ? "Análise registada" : "Aguardando auditoria"}</ToneBadge>
           </div>
 
           <div className="rounded-xl border bg-card p-4">
             <div className="flex items-end justify-between gap-3">
               <div>
-                <p className="text-xs text-muted-foreground">Pontuação de risco (simulada)</p>
+                <p className="text-xs text-muted-foreground">Pontuação de risco</p>
                 <p className="tnum mt-1 text-3xl font-semibold text-foreground">
-                  {a.riskScore}
-                  <span className="text-base font-normal text-muted-foreground"> / 100</span>
+                  {a.riskScore === null ? "—" : a.riskScore}
+                  <span className="text-base font-normal text-muted-foreground">{a.riskScore === null ? "" : " / 100"}</span>
                 </p>
               </div>
-              <ToneBadge tone={risk.tone}>Risco {risk.label}</ToneBadge>
+              <ToneBadge tone={risk?.tone ?? "neutral"}>{risk ? `Risco ${risk.label}` : "Não calculado"}</ToneBadge>
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Risco ${a.riskScore} em 100`}>
-              <div className={cn("h-full rounded-full", risk.bar)} style={{ width: `${a.riskScore}%` }} />
-            </div>
+            {a.riskScore !== null && (
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Risco ${a.riskScore} em 100`}>
+                <div className={cn("h-full rounded-full", risk?.bar)} style={{ width: `${a.riskScore}%` }} />
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl border bg-card">
             <p className="border-b px-4 py-3 text-sm font-semibold">Estado da auditoria</p>
-            <ul className="divide-y">
-              {a.checks.map((c) => {
-                const info = CHECK[c.state];
-                return (
-                  <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                    <span className="text-muted-foreground">{c.label}</span>
-                    <ToneBadge tone={info.tone} icon={info.icon} className="whitespace-normal text-right">
-                      {c.value}
-                    </ToneBadge>
-                  </li>
-                );
-              })}
-            </ul>
+            {a.checks.length ? (
+              <ul className="divide-y">
+                {a.checks.map((c) => {
+                  const info = CHECK[c.state];
+                  return (
+                    <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                      <span className="text-muted-foreground">{c.label}</span>
+                      <ToneBadge tone={info.tone} icon={info.icon} className="whitespace-normal text-right">{c.value}</ToneBadge>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="px-4 py-4 text-sm text-muted-foreground">O motor de auditoria ainda não registou verificações para este ficheiro.</p>
+            )}
           </div>
 
           <dl className="divide-y rounded-xl border bg-card text-sm">
             {details.map(([label, value]) => (
               <div key={label} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3 px-4 py-2.5">
                 <dt className="text-muted-foreground">{label}</dt>
-                <dd className="tnum break-all text-right font-medium text-foreground">{value}</dd>
+                <dd className="tnum break-all text-right font-medium text-foreground">{value || "Não disponível"}</dd>
               </div>
             ))}
           </dl>
 
           <div className="rounded-xl border bg-card p-4">
             <p className="text-sm font-semibold">Etapas da verificação</p>
-            <ol className="mt-3 space-y-3">
-              {a.stages.map((s) => (
-                <li key={s.label} className="flex items-start gap-3 text-sm">
-                  <span
-                    className={cn(
+            {a.stages.length ? (
+              <ol className="mt-3 space-y-3">
+                {a.stages.map((stage) => (
+                  <li key={stage.label} className="flex items-start gap-3 text-sm">
+                    <span className={cn(
                       "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full",
-                      s.state === "concluido" && "bg-success-soft text-success",
-                      s.state === "em_curso" && "bg-info-soft text-info",
-                      s.state === "pendente" && "bg-muted text-muted-foreground",
-                    )}
-                  >
-                    {s.state === "concluido" ? (
-                      <Check className="size-3" aria-hidden />
-                    ) : (
-                      <CircleDashed className="size-3" aria-hidden />
-                    )}
-                  </span>
-                  <span className="min-w-0 flex-1 text-foreground">{s.label}</span>
-                  <span className="tnum text-xs text-muted-foreground">
-                    {s.at ? formatTime(s.at) : s.state === "em_curso" ? "Em curso" : "Pendente"}
-                  </span>
-                </li>
-              ))}
-            </ol>
+                      stage.state === "concluido" && "bg-success-soft text-success",
+                      stage.state === "em_curso" && "bg-info-soft text-info",
+                      stage.state === "pendente" && "bg-muted text-muted-foreground",
+                    )}>
+                      {stage.state === "concluido" ? <Check className="size-3" aria-hidden /> : <CircleDashed className="size-3" aria-hidden />}
+                    </span>
+                    <span className="min-w-0 flex-1 text-foreground">{stage.label}</span>
+                    <span className="tnum text-xs text-muted-foreground">
+                      {stage.at ? formatTime(stage.at) : stage.state === "em_curso" ? "Em curso" : "Pendente"}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">Sem etapas registadas até ao momento.</p>
+            )}
           </div>
 
-          <DemoNotice>
-            Todos os resultados são simulados. Nenhum banco foi consultado e a análise de metadados de
-            um PDF, por si só, nunca constitui prova definitiva de fraude.
-          </DemoNotice>
+          <p className="text-xs text-muted-foreground">
+            A análise técnica de um PDF não confirma, por si só, a entrada do dinheiro. A confirmação financeira depende da correspondência com um movimento bancário fiável.
+          </p>
         </section>
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-2 border-t bg-card px-6 py-4">
-        <Button
-          variant="ghost"
-          className="mr-auto"
-          onClick={() => {
-            onClose();
-            void navigate({ to: "/app/reconciliation", search: { q: receipt.reference } });
-          }}
-        >
-          <Landmark className="size-4" aria-hidden />
-          Ver Extrato Correspondente
+        <Button variant="ghost" className="mr-auto" onClick={() => {
+          onClose();
+          void navigate({ to: "/app/reconciliation", search: { q: receipt.reference } });
+        }}>
+          <Landmark className="size-4" aria-hidden /> Ver Extrato Correspondente
         </Button>
         <Button variant="outline" disabled={mutation.isPending} onClick={() => setPending("rejeitado")}>
-          <X className="size-4" aria-hidden />
-          Rejeitar Comprovativo
+          <X className="size-4" aria-hidden /> Rejeitar Comprovativo
         </Button>
         <Button variant="outline" disabled={mutation.isPending} onClick={() => apply("suspeito")}>
-          <AlertTriangle className="size-4" aria-hidden />
-          Marcar como Suspeito
+          <AlertTriangle className="size-4" aria-hidden /> Marcar como Suspeito
         </Button>
         <Button disabled={mutation.isPending} onClick={() => setPending("confirmado")}>
-          <Check className="size-4" aria-hidden />
-          Aprovar Comprovativo
+          <Check className="size-4" aria-hidden /> Aprovar Comprovativo
         </Button>
       </div>
 
@@ -294,17 +261,12 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
         open={pending !== null}
         onOpenChange={(open) => !open && setPending(null)}
         title={pending === "rejeitado" ? "Rejeitar este comprovativo?" : "Aprovar este comprovativo?"}
-        description={
-          pending === "rejeitado"
-            ? `O comprovativo ${receipt.reference} de ${formatKz(receipt.amount)} ficará marcado como rejeitado.`
-            : `Confirme que verificou o pagamento de ${formatKz(receipt.amount)}. A aprovação nesta demonstração não confirma o pagamento junto do banco.`
-        }
+        description={pending === "rejeitado"
+          ? `O comprovativo ${receipt.reference} de ${formatKz(receipt.amount)} ficará marcado como rejeitado.`
+          : `Confirme que verificou o pagamento de ${formatKz(receipt.amount)}. Esta decisão regista uma validação interna e não substitui a confirmação no extrato bancário.`}
         confirmLabel={pending === "rejeitado" ? "Rejeitar" : "Aprovar"}
         destructive={pending === "rejeitado"}
-        onConfirm={() => {
-          if (pending) apply(pending);
-          setPending(null);
-        }}
+        onConfirm={() => { if (pending) apply(pending); setPending(null); }}
       />
     </>
   );
