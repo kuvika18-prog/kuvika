@@ -9,6 +9,7 @@ export interface User {
   /** Nome profissional e escritório, apenas para contabilistas. */
   professionalName?: string;
   office?: string;
+  referralCode?: string;
 }
 
 export interface Session {
