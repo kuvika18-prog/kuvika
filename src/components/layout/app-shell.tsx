@@ -4,14 +4,12 @@ import {
   Bell,
   ChevronsUpDown,
   LogOut,
-  Radio,
-  RotateCcw,
   User as UserIcon,
 } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 import { BrandLogo } from "@/components/shared/brand-logo";
-import { ToneBadge, TONE_ICON_CLASS, type Tone } from "@/components/shared/status-badge";
+import { ToneBadge, type Tone } from "@/components/shared/status-badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,8 +39,6 @@ import {
 } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { NOTIFICATIONS } from "@/data/mock/dashboard";
-import { useBalcaoSimulation } from "@/hooks/use-balcao";
 import { useCurrentCompany, useCurrentUser } from "@/hooks/use-session";
 import { cn } from "@/lib/utils";
 import { accountantService, authService } from "@/services";
@@ -80,7 +76,7 @@ function PortalSkeleton() {
   );
 }
 
-/** Proteção de rotas com sessão simulada. */
+/** Proteção de rotas com sessão Supabase Auth. */
 export function AppShell({ portal }: { portal: UserRole }) {
   const hydrated = useAppStore((s) => s.hydrated);
   const session = useAppStore((s) => s.session);
@@ -131,8 +127,8 @@ function PortalSidebar({ portal, user }: { portal: UserRole; user: User }) {
   const logout = useLogout();
   const items = portal === "empresa" ? BUSINESS_NAV : ACCOUNTANT_NAV;
   const accountant = accountantService.getProfile(user);
-  const name = portal === "empresa" ? company.tradeName : accountant.professionalName;
-  const detail = portal === "empresa" ? company.province : accountant.office || "Contabilista";
+  const name = portal === "empresa" ? company?.tradeName ?? "Empresa" : accountant.professionalName;
+  const detail = portal === "empresa" ? company?.province ?? "Angola" : accountant.office || "Contabilista";
 
   return (
     <Sidebar collapsible="icon">
@@ -243,13 +239,9 @@ function BusinessActions() {
       <div className="flex items-center gap-2">
         <Switch
           id="balcao-mode"
-          checked={balcao}
-          onCheckedChange={(checked) => {
-            appStore.setState({ balcaoMode: checked, balcaoEvents: [] });
-            toast(checked ? "Modo Balcão ativado" : "Modo Balcão desativado", {
-              description: checked ? "A simular a chegada de novos comprovativos." : undefined,
-            });
-          }}
+          checked={false}
+          disabled
+          aria-label="Modo Balcão indisponível até à integração do motor WhatsApp"
         />
         <Label htmlFor="balcao-mode" className="cursor-pointer text-sm font-medium">
           <span className="hidden lg:inline">Modo Balcão (Som)</span>
@@ -262,57 +254,27 @@ function BusinessActions() {
 
 function BalcaoBar() {
   const balcao = useAppStore((s) => s.balcaoMode);
-  useBalcaoSimulation();
   if (!balcao) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-success/20 bg-success-soft px-4 py-2 text-sm text-success-strong md:px-8">
-      <p className="flex items-center gap-2 font-medium">
-        <Radio className="size-4" aria-hidden />
-        Modo Balcão ativo — eventos de pagamento simulados
-      </p>
-      <Link to="/app/dashboard" className="font-medium underline underline-offset-4">
-        Ver painel operacional
-      </Link>
+    <div className="flex items-center gap-2 border-b bg-muted px-4 py-2 text-sm text-muted-foreground md:px-8">
+      O Modo Balcão ficará disponível quando o motor WhatsApp estiver integrado.
     </div>
   );
 }
-
-const NOTIFICATION_TONE: Record<(typeof NOTIFICATIONS)[number]["tone"], Tone> = {
-  fraude: "danger",
-  aviso: "warning",
-  sucesso: "success",
-};
 
 function NotificationsButton() {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" className="relative size-9" aria-label="Notificações">
+        <Button variant="outline" size="icon" className="size-9" aria-label="Notificações">
           <Bell className="size-4" aria-hidden />
-          <span className="absolute right-2 top-2 size-1.5 rounded-full bg-danger" aria-hidden />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
-        <p className="border-b px-4 py-3 text-sm font-semibold">Notificações</p>
-        <ul className="divide-y">
-          {NOTIFICATIONS.map((n) => (
-            <li key={n.id} className="flex items-start gap-3 px-4 py-3">
-              <span
-                className={cn(
-                  "mt-0.5 grid size-7 shrink-0 place-items-center rounded-full",
-                  TONE_ICON_CLASS[NOTIFICATION_TONE[n.tone]],
-                )}
-              >
-                <Bell className="size-3.5" aria-hidden />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-foreground">{n.title}</p>
-                <p className="text-xs text-muted-foreground">{n.detail}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <p className="border-t px-4 py-2 text-xs text-muted-foreground">Notificações de demonstração.</p>
+      <PopoverContent align="end" className="w-80 p-4">
+        <p className="text-sm font-semibold">Notificações</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Ainda não existem eventos registados para esta conta.
+        </p>
       </PopoverContent>
     </Popover>
   );
@@ -360,15 +322,6 @@ function UserMenu({ portal, user }: { portal: UserRole; user: User }) {
             {other === "contabilista" ? "Mudar para Portal do Contabilista" : "Mudar para Painel da Empresa"}
           </DropdownMenuItem>
         )}
-        <DropdownMenuItem
-          onSelect={() => {
-            appStore.resetDemo();
-            toast.success("Dados de demonstração repostos");
-          }}
-        >
-          <RotateCcw className="size-4" aria-hidden />
-          Repor dados de demonstração
-        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void logout()}>
           <LogOut className="size-4" aria-hidden />
