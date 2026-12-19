@@ -30,9 +30,9 @@ export function useReceipts() {
         filter: `company_id=eq.${companyId}`,
       }, () => {
         void client.invalidateQueries({ queryKey: tenantReceiptsKey });
-        void client.invalidateQueries({ queryKey: queryKeys.dashboardSummary });
-        void client.invalidateQueries({ queryKey: queryKeys.dashboardActivity });
-        void client.invalidateQueries({ queryKey: queryKeys.dashboardWeekly });
+        void client.invalidateQueries({ queryKey: [...queryKeys.dashboardSummary, companyId ?? "no-company"] });
+        void client.invalidateQueries({ queryKey: [...queryKeys.dashboardActivity, companyId ?? "no-company"] });
+        void client.invalidateQueries({ queryKey: [...queryKeys.dashboardWeekly, companyId ?? "no-company"] });
       })
       .subscribe((status) => {
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
@@ -66,9 +66,9 @@ export function useSetReceiptStatus() {
     onSuccess: async (_data, input) => {
       await Promise.all([
         client.invalidateQueries({ queryKey: tenantReceiptsKey }),
-        client.invalidateQueries({ queryKey: queryKeys.reconciliation }),
-        client.invalidateQueries({ queryKey: queryKeys.dashboardSummary }),
-        client.invalidateQueries({ queryKey: queryKeys.dashboardWeekly }),
+        client.invalidateQueries({ queryKey: [...queryKeys.reconciliation, companyId ?? "no-company"] }),
+        client.invalidateQueries({ queryKey: [...queryKeys.dashboardSummary, companyId ?? "no-company"] }),
+        client.invalidateQueries({ queryKey: [...queryKeys.dashboardWeekly, companyId ?? "no-company"] }),
       ]);
       toast.success(MESSAGES[input.status] ?? "Estado atualizado", {
         description: "Alteração gravada na base de dados.",
