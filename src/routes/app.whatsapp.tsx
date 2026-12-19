@@ -36,7 +36,7 @@ type EngineStatus = {
   lastError: string | null;
 };
 
-const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\\/$/, "");
+const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\/$/, "");
 
 async function engineRequest(companyId: string, path: string, init: RequestInit = {}) {
   if (!API_BASE_URL) throw new Error("VITE_API_BASE_URL não está configurada na Netlify.");
