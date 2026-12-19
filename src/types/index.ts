@@ -128,7 +128,7 @@ export type WhatsAppStatus = "desconectado" | "aguardando_qr" | "conectado" | "e
 
 export interface WhatsAppConnection {
   status: WhatsAppStatus;
-  phoneNumber: string;
+  phoneNumber?: string;
   lastConnectedAt: string | null;
   messagesReceived: number;
   receiptsProcessed: number;
