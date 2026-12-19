@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Download, ShieldCheck } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { PageHeader, Panel, PanelHeader } from "@/components/shared/ui-blocks";
@@ -102,6 +103,35 @@ function SettingsPage() {
             <div key={key} className="space-y-2"><Label htmlFor={key}>{label}</Label><Input id={key} value={form?.[key] ?? ""} onChange={(e) => update(key,e.target.value)} /></div>
           ))}
           <div className="md:col-span-2"><Button onClick={() => void saveCompany()} disabled={saving}>{saving ? "A guardar…" : "Guardar dados"}</Button></div>
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelHeader
+          title="Kuvika Alerta para Android"
+          description="Receba alertas de notificações Multicaixa Express no painel da sua empresa."
+        />
+        <div className="space-y-4 p-5">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 size-5 shrink-0 text-emerald-600" aria-hidden />
+            <p className="text-sm text-muted-foreground">
+              A aplicação usa a sessão da sua conta Kuvika e só processa notificações de aplicações bancárias explicitamente autorizadas. Não lê contactos, câmara, microfone ou localização.
+            </p>
+          </div>
+          <Button asChild>
+            <a href="https://github.com/kuvika18-prog/kuvika-alerta/releases/latest/download/kuvika-alerta.apk" target="_blank" rel="noreferrer">
+              <Download className="mr-2 size-4" aria-hidden />
+              Baixar App Kuvika Alerta (Android)
+            </a>
+          </Button>
+          <ol className="list-inside list-decimal space-y-1.5 text-sm text-muted-foreground">
+            <li>Descarregue e instale o APK no telemóvel Android da loja.</li>
+            <li>Entre com o mesmo e-mail e palavra-passe da plataforma Kuvika.</li>
+            <li>Toque em “Ativar Escuta do Multicaixa Express” e autorize o acesso às notificações.</li>
+          </ol>
+          <p className="text-xs text-muted-foreground">
+            O alerta recebido não substitui a conciliação do extrato bancário. Instale apenas versões publicadas nas Releases oficiais do Kuvika.
+          </p>
         </div>
       </Panel>
       <Panel>
