@@ -70,7 +70,9 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
     .from("profiles").select("*").eq("id", authUser.id).single();
   if (profileError) throw profileError;
 
-  const profileRow = profile as ProfileRow & { is_active?: boolean };\n  if (profileRow.is_active === false) throw new Error("Esta conta está desativada. Contacte o suporte Kuvika.");\n  const user = mapProfile(profileRow);
+  const profileRow = profile as ProfileRow & { is_active?: boolean };
+  if (profileRow.is_active === false) throw new Error("Esta conta está desativada. Contacte o suporte Kuvika.");
+  const user = mapProfile(profileRow);
   const { data: memberships, error: membershipError } = await supabase
     .from("company_members")
     .select("role, companies!company_members_company_id_fkey(*)")
