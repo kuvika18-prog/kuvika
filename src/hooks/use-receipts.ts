@@ -2,13 +2,13 @@ import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { queryKeys, receiptService } from "@/services";
-import { appStore } from "@/state/app-store";
+import { useAppStore } from "@/state/app-store";
 import { supabase } from "@/lib/supabase";
 import type { ReceiptStatus } from "@/types";
 
 export function useReceipts() {
   const client = useQueryClient();
-  const companyId = appStore((state) => {
+  const companyId = useAppStore((state) => {
     const userId = state.session?.userId;
     return userId ? state.companies[userId]?.id : undefined;
   });
