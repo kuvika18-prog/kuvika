@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { BalcaoPanel } from "@/components/dashboard/balcao-panel";
 import { ReceiptDrawer } from "@/components/receipts/receipt-drawer";
 import { StatementUpload } from "@/components/reconciliation/statement-upload";
 import { ReceiptStatusBadge, ToneBadge, TONE_ICON_CLASS, type Tone } from "@/components/shared/status-badge";
@@ -60,8 +59,6 @@ function DashboardPage() {
   return (
     <>
       <PageHeader title="Dashboard da Empresa" subtitle="Monitorização de pagamentos em tempo real." />
-
-      <BalcaoPanel />
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
@@ -162,7 +159,7 @@ function DashboardPage() {
           </Panel>
 
           <Panel>
-            <PanelHeader title="Recebimentos dos últimos 7 dias" description="Valores ilustrativos de demonstração, em Kz." />
+            <PanelHeader title="Recebimentos dos últimos 7 dias" description="Movimentos registados na sua conta, em Kz." />
             <div className="h-64 p-5">
               {weekly.isPending ? (
                 <Skeleton className="size-full" />
