@@ -29,7 +29,7 @@ function Index() {
   useEffect(() => {
     if (!hydrated) return;
     if (role === "empresa") void navigate({ to: "/app/dashboard", replace: true });
-    else if (role === "contabilista") void navigate({ to: "/accountant/companies", replace: true });
+    else if (role === "contabilista") void navigate({ to: "/accountant/companies", replace: true });\n    else if (role === "super_admin") void navigate({ to: "/admin", replace: true });
     else void navigate({ to: "/login", replace: true });
   }, [hydrated, role, navigate]);
 
