@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import { Toaster } from "@/components/ui/sonner";
 import { appStore } from "@/state/app-store";
+import { authService } from "@/services";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -136,9 +137,10 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
-  // Lê a sessão e as preferências de demonstração guardadas no navegador.
+  // Preferências visuais locais; autenticação real restaurada pelo Supabase.
   useEffect(() => {
     appStore.hydrate();
+    void authService.restoreSession().catch((error) => console.error('Falha ao restaurar sessão Supabase:', error));
   }, []);
 
   return (
