@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { StatementUpload } from "@/components/reconciliation/statement-upload";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { queryKeys, reconciliationService } from "@/services";
+import { useAppStore } from "@/state/app-store";
 import { formatDateTime, formatKz } from "@/utils/format";
 
 export const Route = createFileRoute("/app/reconciliation")({
@@ -17,7 +18,11 @@ export const Route = createFileRoute("/app/reconciliation")({
 
 function ReconciliationPage() {
   const search = Route.useSearch();
-  const rows = useQuery({ queryKey: queryKeys.reconciliation, queryFn: () => reconciliationService.list() });
+  const companyId = useAppStore((state) => {
+    const userId = state.session?.userId;
+    return userId ? state.companies[userId]?.id : undefined;
+  });
+  const rows = useQuery({ queryKey: [...queryKeys.reconciliation, companyId ?? "no-company"], queryFn: () => reconciliationService.list(), enabled: Boolean(companyId) });
   const matches = (rows.data ?? []).filter((r) => !search.q || r.transaction.reference.includes(search.q));
   const reconciled = matches.filter((r) => r.status === "conciliado").length;
   const pending = matches.filter((r) => r.status !== "conciliado").length;
