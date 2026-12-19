@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ReceiptStatusBadge, riskInfo, ToneBadge, type Tone } from "@/components/shared/status-badge";
+import { ReceiptStatusBadge, ToneBadge, type Tone } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -45,7 +45,12 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
   const navigate = useNavigate();
   const mutation = useSetReceiptStatus();
   const a = receipt.analysis;
-  const risk = a.riskScore === null ? null : riskInfo(a.riskScore);
+  // The backend audit certificate stores an authenticity score (100 minus penalties).
+  const authenticity = a.riskScore === null ? null : Math.max(0, Math.min(100, a.riskScore));
+  const authenticityTone: Tone = authenticity === null ? "neutral"
+    : authenticity >= 85 ? "success" : authenticity >= 70 ? "warning" : "danger";
+  const authenticityBar = authenticityTone === "success" ? "bg-success"
+    : authenticityTone === "warning" ? "bg-warning" : "bg-danger";
 
   useEffect(() => {
     let cancelled = false;
@@ -164,17 +169,17 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
           <div className="rounded-xl border bg-card p-4">
             <div className="flex items-end justify-between gap-3">
               <div>
-                <p className="text-xs text-muted-foreground">Pontuação de risco</p>
+                <p className="text-xs text-muted-foreground">Score de Autenticidade</p>
                 <p className="tnum mt-1 text-3xl font-semibold text-foreground">
-                  {a.riskScore === null ? "—" : a.riskScore}
-                  <span className="text-base font-normal text-muted-foreground">{a.riskScore === null ? "" : " / 100"}</span>
+                  {authenticity === null ? "—" : authenticity}
+                  <span className="text-base font-normal text-muted-foreground">{authenticity === null ? "" : " / 100"}</span>
                 </p>
               </div>
-              <ToneBadge tone={risk?.tone ?? "neutral"}>{risk ? `Risco ${risk.label}` : "Não calculado"}</ToneBadge>
+              <ToneBadge tone={authenticityTone}>{authenticity === null ? "Não calculado" : authenticity >= 85 ? "Autêntico" : authenticity >= 70 ? "Revisão necessária" : "Baixa autenticidade"}</ToneBadge>
             </div>
-            {a.riskScore !== null && (
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Risco ${a.riskScore} em 100`}>
-                <div className={cn("h-full rounded-full", risk?.bar)} style={{ width: `${a.riskScore}%` }} />
+            {authenticity !== null && (
+              <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Autenticidade ${authenticity} em 100`}>
+                <div className={cn("h-full rounded-full", authenticityBar)} style={{ width: `${authenticity}%` }} />
               </div>
             )}
           </div>
