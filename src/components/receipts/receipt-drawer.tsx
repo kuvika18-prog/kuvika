@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ReceiptStatusBadge, riskInfo, ToneBadge, type Tone } from "@/components/shared/status-badge";
+import { ReceiptStatusBadge, ToneBadge, type Tone } from "@/components/shared/status-badge";
 import { ConfirmDialog } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -45,8 +45,8 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
   const navigate = useNavigate();
   const mutation = useSetReceiptStatus();
   const a = receipt.analysis;
-  // The stored value is the risk score; present its inverse as authenticity.
-  const authenticity = a.riskScore === null ? null : Math.max(0, Math.min(100, 100 - a.riskScore));
+  // The backend audit certificate stores an authenticity score (100 minus penalties).
+  const authenticity = a.riskScore === null ? null : Math.max(0, Math.min(100, a.riskScore));
   const authenticityTone: Tone = authenticity === null ? "neutral"
     : authenticity >= 85 ? "success" : authenticity >= 70 ? "warning" : "danger";
   const authenticityBar = authenticityTone === "success" ? "bg-success"
