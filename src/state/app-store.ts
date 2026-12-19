@@ -119,7 +119,30 @@ export const appStore = {
     } catch {
       saved = {};
     }
-    state = { ...state, ...defaults, ...saved, session: null, registeredUsers: [], companies: {}, hydrated: true };
+    state = {
+      ...state,
+      ...defaults,
+      balcaoMode: saved.balcaoMode ?? defaults.balcaoMode,
+      balcaoSound: saved.balcaoSound ?? defaults.balcaoSound,
+      notifications: saved.notifications ?? defaults.notifications,
+      twoFactor: saved.twoFactor ?? defaults.twoFactor,
+      templates: saved.templates ?? defaults.templates,
+      session: null,
+      registeredUsers: [],
+      companies: {},
+      bankAccounts: [],
+      accountantLink: null,
+      whatsapp: defaults.whatsapp,
+      receiptStatus: {},
+      manualMatches: {},
+      reconciliationRun: false,
+      statement: null,
+      accountantCompanyId: "",
+      hydrated: true,
+    };
+    // Remove qualquer sessão ou registo fictício deixado por versões de demonstração.
+    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* storage opcional */ }
+    persist();
     for (const l of listeners) l();
   },
   /** Repõe apenas preferências locais da interface. */
