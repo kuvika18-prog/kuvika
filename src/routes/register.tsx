@@ -5,7 +5,7 @@ import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AuthLayout } from "@/components/auth/auth-layout";
-import { DemoNotice, Field } from "@/components/shared/ui-blocks";
+import { Field } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -13,6 +13,7 @@ import { BUSINESS_TYPES, PROVINCES } from "@/data/mock/banks";
 import { useRedirectSignedIn } from "@/hooks/use-redirect-signed-in";
 import { cn } from "@/lib/utils";
 import { authService } from "@/services";
+import { appStore } from "@/state/app-store";
 import type { UserRole } from "@/types";
 
 export const Route = createFileRoute("/register")({
@@ -101,8 +102,13 @@ function RegisterPage() {
           ? { company: { tradeName: v.companyName, nif: v.nif, province: v.province, sector: v.businessType } }
           : { accountant: { professionalName: v.professionalName, phone: v.professionalPhone, office: v.office } }),
       });
-      toast.success("Conta de demonstração criada");
-      void navigate({ to: v.role === "empresa" ? "/app/dashboard" : "/accountant/companies" });
+      if (appStore.getState().session) {
+        toast.success("Conta criada e sessão iniciada.");
+        void navigate({ to: v.role === "empresa" ? "/app/dashboard" : "/accountant/companies" });
+      } else {
+        toast.success("Conta criada. Confirme o seu email antes de iniciar sessão.");
+        void navigate({ to: "/login" });
+      }
     } catch (error) {
       form.setError("root", {
         message: error instanceof Error ? error.message : "Não foi possível criar a conta.",
@@ -240,9 +246,6 @@ function RegisterPage() {
         </Button>
       </form>
 
-      <DemoNotice className="mt-4">
-        Ambiente de demonstração: a conta fica guardada apenas neste navegador, sem palavra-passe.
-      </DemoNotice>
       <p className="mt-6 text-center text-sm text-muted-foreground">
         Já tem conta?{" "}
         <Link to="/login" className="font-medium text-foreground underline-offset-4 hover:underline">
