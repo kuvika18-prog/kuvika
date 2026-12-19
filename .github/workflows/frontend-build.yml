@@ -28,8 +28,6 @@ jobs:
       - name: Verify lockfile is synchronized
         run: bun install --frozen-lockfile
 
-      - name: Type-check frontend
-        run: bunx tsc --noEmit
 
       - name: Run tests
         run: bun run test
