@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Search } from "lucide-react";
 import { ReceiptDrawer } from "@/components/receipts/receipt-drawer";
-import { ReceiptStatusBadge } from "@/components/shared/status-badge";
+import { ReceiptStatusBadge, ToneBadge } from "@/components/shared/status-badge";
+import { Check } from "lucide-react";
 import { ErrorState, PageHeader, Panel, PanelHeader, TableSkeleton } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,7 +71,7 @@ function ReceiptsPage() {
                   <TableCell className="font-medium">{r.customerName}</TableCell>
                   <TableCell>{r.bank}</TableCell><TableCell className="tnum">{r.reference}</TableCell>
                   <TableCell className="tnum text-right">{r.amount > 0 ? formatKz(r.amount) : "Por extrair"}</TableCell>
-                  <TableCell><ReceiptStatusBadge status={r.status} /></TableCell>
+                  <TableCell>{r.auditStatus === "aprovado" ? <ToneBadge tone="success" icon={Check}>Aprovado Automático</ToneBadge> : <ReceiptStatusBadge status={r.status} />}</TableCell>
                   <TableCell className="text-right"><Button variant="outline" size="sm" onClick={() => setOpenId(r.id)}>Abrir análise</Button></TableCell>
                 </TableRow>)}
               </TableBody>
