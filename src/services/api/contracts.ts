@@ -14,6 +14,7 @@ import type {
   MonthlyClose,
   Receipt,
   ReceiptStatus,
+  AuditFeedback,
   Reconciliation,
   Referral,
   TemplateKey,
@@ -64,6 +65,7 @@ export interface ReceiptService {
   list(): Promise<Receipt[]>;
   getSignedUrl(path: string): Promise<string>;
   setStatus(id: string, status: ReceiptStatus): Promise<void>;
+  setAuditFeedback(id: string, feedback: AuditFeedback): Promise<void>;
 }
 
 export interface ReconciliationService {

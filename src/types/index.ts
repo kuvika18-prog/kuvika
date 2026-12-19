@@ -55,8 +55,22 @@ export interface VerificationStage {
 }
 
 /** Resultado SIMULADO da análise de um comprovativo. Não é uma verificação bancária real. */
+export interface AuditSignal {
+  id: string;
+  passou: boolean;
+  peso: number;
+  scoreRisco: number;
+  evidencia: string;
+  veto?: boolean;
+  categoria?: string;
+}
+
+export type AuditFeedback = "confirmado_real" | "confirmado_fraude";
+
 export interface FraudAnalysis {
   riskScore: number | null;
+  signals?: AuditSignal[];
+  feedbackHumano?: AuditFeedback | null;
   sha256: string;
   pdfProducer: string;
   pdfMetadata: string;
@@ -86,6 +100,9 @@ export interface Receipt {
   filePath: string | null;
   mimeType: string | null;
   analysis: FraudAnalysis;
+  auditStatus?: "aprovado" | "fraude" | "revisao_manual" | "talao_antigo" | null;
+  auditSignals?: AuditSignal[];
+  auditFeedback?: AuditFeedback | null;
 }
 
 export interface BankTransaction {

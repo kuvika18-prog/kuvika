@@ -1,6 +1,7 @@
 import type {
   Accountant,
   AccountantCompany,
+  AuditFeedback,
   BankCode,
   ActivityItem,
   BankAccount,
@@ -134,6 +135,10 @@ function toReceipt(row: any): Receipt {
   const extracted = certificate.extracted ?? {};
   const findings: string[] = Array.isArray(certificate.findings) ? certificate.findings : [];
   const warnings: string[] = Array.isArray(certificate.warnings) ? certificate.warnings : [];
+  const auditSignals = Array.isArray(row.sinais_auditoria) ? row.sinais_auditoria
+    : Array.isArray(certificate.signals) ? certificate.signals : [];
+  const auditStatus = ["aprovado", "fraude", "revisao_manual", "talao_antigo"].includes(certificate.status)
+    ? certificate.status as Receipt["auditStatus"] : null;
   const status: ReceiptStatus = row.status === "em_analise" ? "pendente" : row.status;
   const checks: Receipt["analysis"]["checks"] = [
     ...findings.map((value: string, index: number) => ({
@@ -164,12 +169,17 @@ function toReceipt(row: any): Receipt {
     reference: row.reference ?? extracted.reference ?? "Sem referência",
     amount: row.amount == null ? 0 : Number(row.amount),
     status,
+    auditStatus,
+    auditSignals,
+    auditFeedback: row.feedback_humano ?? null,
     fileName: row.file_name ?? "Comprovativo",
     fileSizeKb: Math.round(Number(row.file_size_bytes ?? 0) / 1024),
     filePath: row.file_path ?? null,
     mimeType: row.mime_type ?? null,
     analysis: {
-      riskScore: row.fraud_score ?? certificate.score ?? null,
+      riskScore: row.score_autenticidade ?? certificate.score ?? row.fraud_score ?? null,
+      signals: auditSignals,
+      feedbackHumano: row.feedback_humano ?? null,
       sha256: row.file_sha256 ?? "Ainda não calculado",
       pdfProducer: metadata.producer ?? "Não identificado",
       pdfMetadata: metadataSummary || "Metadados não disponíveis",
@@ -392,6 +402,13 @@ export const supabaseReceiptService: ReceiptService = {
       .eq("company_id", companyId).order("received_at", { ascending: false }).limit(100);
     if (error) throw error;
     return (data ?? []).map(toReceipt);
+  },
+  async setAuditFeedback(id, feedback: AuditFeedback) {
+    const companyId = requireCompany();
+    const { error } = await supabase.from("receipts")
+      .update({ feedback_humano: feedback })
+      .eq("id", id).eq("company_id", companyId);
+    if (error) throw error;
   },
   async setStatus(id, status) {
     const { data: auth } = await supabase.auth.getUser();
