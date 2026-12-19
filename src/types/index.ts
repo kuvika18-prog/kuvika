@@ -140,7 +140,12 @@ export interface BankAccount {
   id: string;
   bank: string;
   holder: string;
+  /** IBAN bancário; vazio para contas Multicaixa Express. */
   iban: string;
+  /** Tipo da conta de recebimento no Supabase. */
+  accountType?: "iban" | "multicaixa_phone";
+  /** Número nacional angolano de 9 dígitos, quando accountType=multicaixa_phone. */
+  phoneNumber?: string;
   primary: boolean;
   status: "ativa" | "inativa";
 }
