@@ -77,3 +77,26 @@ export function useSetReceiptStatus() {
     onError: () => toast.error("Não foi possível atualizar o comprovativo."),
   });
 }
+
+
+export function useSetReceiptAuditFeedback() {
+  const client = useQueryClient();
+  const companyId = useAppStore((state) => {
+    const userId = state.session?.userId;
+    return userId ? state.companies[userId]?.id : undefined;
+  });
+  const tenantReceiptsKey = [...queryKeys.receipts, companyId ?? "no-company"] as const;
+  return useMutation({
+    mutationFn: (input: { id: string; feedback: "confirmado_real" | "confirmado_fraude" }) =>
+      receiptService.setAuditFeedback(input.id, input.feedback),
+    onSuccess: async (_data, input) => {
+      await client.invalidateQueries({ queryKey: tenantReceiptsKey });
+      toast.success(input.feedback === "confirmado_real"
+        ? "Feedback registado: documento confirmado como real."
+        : "Feedback registado: documento confirmado como fraude.", {
+        description: "O registo será usado para calibração e não altera automaticamente o estado financeiro.",
+      });
+    },
+    onError: () => toast.error("Não foi possível guardar o feedback de auditoria."),
+  });
+}
