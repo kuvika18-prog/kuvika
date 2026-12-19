@@ -89,7 +89,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
       ])
     : [{ data: null }, { data: [] }, { data: null }];
   const connection = whatsappResult.data as any;
-  const bankAccounts = (bankAccountsResult.data ?? []).map((row: any) => ({
+  const bankAccounts: BankAccount[] = (bankAccountsResult.data ?? []).map((row: any) => ({
     id: row.id, bank: row.bank_code as BankCode, holder: row.holder_name, iban: row.iban,
     primary: row.is_primary, status: row.is_active ? "ativa" : "inativa",
   }));
@@ -176,10 +176,24 @@ export const supabaseAuthService: AuthService & {
       if (data.session?.user) {
         await loadUserContext(data.session.user);
       } else {
-        appStore.setState({ session: null, registeredUsers: [], companies: {}, hydrated: true });
+        appStore.setState({
+        session: null, registeredUsers: [], companies: {}, bankAccounts: [],
+        accountantLink: null, statement: null, receiptStatus: {}, manualMatches: {},
+        reconciliationRun: false, whatsapp: {
+          status: "desconectado", phoneNumber: "", lastConnectedAt: null,
+          messagesReceived: 0, receiptsProcessed: 0,
+        }, hydrated: true,
+      });
       }
     } catch (error) {
-      appStore.setState({ session: null, registeredUsers: [], companies: {}, hydrated: true });
+      appStore.setState({
+        session: null, registeredUsers: [], companies: {}, bankAccounts: [],
+        accountantLink: null, statement: null, receiptStatus: {}, manualMatches: {},
+        reconciliationRun: false, whatsapp: {
+          status: "desconectado", phoneNumber: "", lastConnectedAt: null,
+          messagesReceived: 0, receiptsProcessed: 0,
+        }, hydrated: true,
+      });
       throw error;
     }
   },
@@ -234,7 +248,10 @@ export const supabaseAuthService: AuthService & {
     const { error } = await supabase.auth.signOut();
     if (error) throw new Error(error.message);
     appStore.setState({
-      session: null, registeredUsers: [], companies: {},
+      session: null, registeredUsers: [], companies: {}, bankAccounts: [],
+      accountantLink: null, statement: null, receiptStatus: {}, manualMatches: {},
+      reconciliationRun: false,
+      whatsapp: { status: "desconectado", phoneNumber: "", lastConnectedAt: null, messagesReceived: 0, receiptsProcessed: 0 },
       balcaoMode: false, balcaoEvents: [],
     });
   },
@@ -359,7 +376,7 @@ export const supabaseReconciliationService: ReconciliationService = {
       return {
         id: match?.id ?? row.id,
         transaction: {
-          id: row.id, date: row.transaction_at, bank: row.bank_code,
+          id: row.id, date: row.transaction_at, bank: row.bank_code as BankCode,
           description: row.description ?? "", senderName: row.sender_name ?? "",
           reference: row.reference ?? "", amount: Number(row.amount),
         },
@@ -525,10 +542,10 @@ export const supabaseAccountantService: AccountantService = {
     if (error) throw error;
     const company = (await this.listCompanies()).find((item) => item.id === companyId);
     if (!company) throw new Error("Empresa não autorizada.");
-    const transactions = (data ?? []).map((row: any) => ({
+    const transactions: MonthlyClose["transactions"] = (data ?? []).map((row: any) => ({
       id: row.id, date: row.received_at, company: company.name,
       customer: row.customer_name ?? "Cliente não identificado",
-      bank: row.bank_code ?? "OUTRO", reference: row.reference ?? "",
+      bank: (row.bank_code ?? "OUTRO") as BankCode, reference: row.reference ?? "",
       amount: Number(row.amount),
       status: row.status === "confirmado" ? "conciliado" : "pendente",
     }));
