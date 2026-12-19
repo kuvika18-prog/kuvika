@@ -227,7 +227,7 @@ export const supabaseAuthService: AuthService & {
     const { data, error } = await supabase.auth.signUp({
       email: input.email.trim().toLowerCase(),
       password: input.password,
-      options: { data: metadata },
+      options: { data: metadata, emailRedirectTo: window.location.origin + "/login" },
     });
     if (error) throw new Error(error.message);
     if (!data.user) throw new Error("Não foi possível criar o utilizador.");
@@ -283,16 +283,30 @@ export const supabaseDashboardService: DashboardService = {
     const companyId = currentCompanyId();
     if (!companyId) return { confirmedToday: 0, confirmedTrend: "—", validated24h: 0, fraudsBlocked: 0, pendingStatement: 0 };
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const [{ data: receipts, error: receiptsError }, { count, error: statementsError }] = await Promise.all([
+    const [
+      { data: receipts, error: receiptsError },
+      { count, error: statementsError },
+      { data: matches, error: matchesError },
+    ] = await Promise.all([
       supabase.from("receipts").select("amount,status,received_at").eq("company_id", companyId).gte("received_at", since),
       supabase.from("bank_statements").select("id", { count: "exact", head: true }).eq("company_id", companyId).neq("status", "processed"),
+      supabase.from("reconciliations").select("bank_transaction_id").eq("company_id", companyId).eq("status", "conciliado").gte("created_at", since),
     ]);
     if (receiptsError) throw receiptsError;
     if (statementsError) throw statementsError;
+    if (matchesError) throw matchesError;
     const rows = receipts ?? [];
+    const transactionIds = (matches ?? []).map((match: any) => match.bank_transaction_id).filter(Boolean);
+    let confirmedToday = 0;
+    if (transactionIds.length) {
+      const { data: transactions, error: transactionError } = await supabase
+        .from("bank_transactions").select("amount").in("id", transactionIds);
+      if (transactionError) throw transactionError;
+      confirmedToday = (transactions ?? []).reduce((sum: number, transaction: any) => sum + Number(transaction.amount), 0);
+    }
     return {
-      confirmedToday: rows.filter((r: any) => r.status === "confirmado").reduce((sum: number, r: any) => sum + Number(r.amount), 0),
-      confirmedTrend: "Dados reais · últimas 24h",
+      confirmedToday,
+      confirmedTrend: "Movimentos conciliados · últimas 24h",
       validated24h: rows.filter((r: any) => r.status === "confirmado").length,
       fraudsBlocked: rows.filter((r: any) => r.status === "fraude").length,
       pendingStatement: count ?? 0,
@@ -460,6 +474,20 @@ export const supabaseReconciliationService: ReconciliationService = {
   },
 };
 
+async function refreshBankAccounts(): Promise<void> {
+  const companyId = currentCompanyId();
+  if (!companyId) return;
+  const { data, error } = await supabase.from("bank_accounts").select("*")
+    .eq("company_id", companyId).order("created_at");
+  if (error) throw error;
+  appStore.setState({
+    bankAccounts: (data ?? []).map((row: any) => ({
+      id: row.id, bank: row.bank_code as BankCode, holder: row.holder_name, iban: row.iban,
+      primary: row.is_primary, status: row.is_active ? "ativa" : "inativa",
+    })),
+  });
+}
+
 export const supabaseCompanyService: CompanyService = {
   async update(_userId, company) {
     const { error } = await supabase.from("companies").update({
@@ -478,10 +506,12 @@ export const supabaseCompanyService: CompanyService = {
       iban: account.iban, is_primary: account.primary, is_active: account.status === "ativa",
     });
     if (error) throw error;
+    await refreshBankAccounts();
   },
   async removeBankAccount(id) {
     const { error } = await supabase.from("bank_accounts").delete().eq("id", id);
     if (error) throw error;
+    await refreshBankAccounts();
   },
   async setPrimaryAccount(id) {
     const companyId = requireCompany();
@@ -489,6 +519,7 @@ export const supabaseCompanyService: CompanyService = {
     if (clearError) throw clearError;
     const { error } = await supabase.from("bank_accounts").update({ is_primary: true }).eq("id", id).eq("company_id", companyId);
     if (error) throw error;
+    await refreshBankAccounts();
   },
   async linkAccountant(_code) {
     throw new Error("A aceitação segura de convites será ligada através de uma função backend; o código não será validado no navegador.");
@@ -541,27 +572,37 @@ export const supabaseAccountantService: AccountantService = {
     }));
   },
   async getMonthlyClose(companyId, year, month): Promise<MonthlyClose> {
-    const { data, error } = await supabase.from("receipts").select("*")
-      .eq("company_id", companyId)
-      .gte("received_at", new Date(year, month - 1, 1).toISOString())
-      .lt("received_at", new Date(year, month, 1).toISOString())
-      .order("received_at", { ascending: true });
-    if (error) throw error;
     const company = (await this.listCompanies()).find((item) => item.id === companyId);
     if (!company) throw new Error("Empresa não autorizada.");
-    const transactions: MonthlyClose["transactions"] = (data ?? []).map((row: any) => ({
-      id: row.id, date: row.received_at, company: company.name,
-      customer: row.customer_name ?? "Cliente não identificado",
-      bank: (row.bank_code ?? "OUTRO") as BankCode, reference: row.reference ?? "",
-      amount: Number(row.amount),
-      status: row.status === "confirmado" ? "conciliado" : "pendente",
-    }));
+    const from = new Date(year, month - 1, 1).toISOString();
+    const to = new Date(year, month, 1).toISOString();
+    const [{ data: receipts, error: receiptsError }, { data: matches, error: matchesError }] = await Promise.all([
+      supabase.from("receipts").select("*").eq("company_id", companyId)
+        .gte("received_at", from).lt("received_at", to).order("received_at", { ascending: true }),
+      supabase.from("reconciliations").select("receipt_id,status,difference")
+        .eq("company_id", companyId).not("receipt_id", "is", null),
+    ]);
+    if (receiptsError) throw receiptsError;
+    if (matchesError) throw matchesError;
+    const matchByReceipt = new Map<string, any>((matches ?? []).map((match: any) => [match.receipt_id, match] as [string, any]));
+    const transactions: MonthlyClose["transactions"] = (receipts ?? []).map((row: any) => {
+      const match = matchByReceipt.get(row.id);
+      return {
+        id: row.id, date: row.received_at, company: company.name,
+        customer: row.customer_name ?? "Cliente não identificado",
+        bank: (row.bank_code ?? "OUTRO") as BankCode, reference: row.reference ?? "",
+        amount: Number(row.amount),
+        status: match?.status === "conciliado" ? "conciliado"
+          : match?.status === "divergencia" ? "divergencia" : "pendente",
+      };
+    });
     return {
       companyId, year, month, transactions,
       totalReceived: transactions.reduce((sum, t) => sum + t.amount, 0),
       totalReconciled: transactions.filter((t) => t.status === "conciliado").reduce((sum, t) => sum + t.amount, 0),
       pendingCount: transactions.filter((t) => t.status === "pendente").length,
-      differencesCount: 0, daily: [],
+      differencesCount: transactions.filter((t) => t.status === "divergencia").length,
+      daily: [],
     };
   },
   async listReferrals(): Promise<Referral[]> {
