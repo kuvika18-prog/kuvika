@@ -24,7 +24,7 @@ export function useSetReceiptStatus() {
         client.invalidateQueries({ queryKey: queryKeys.reconciliation }),
       ]);
       toast.success(MESSAGES[input.status] ?? "Estado atualizado", {
-        description: "Decisão registada apenas nesta demonstração.",
+        description: "Alteração gravada na base de dados.",
       });
     },
     onError: () => toast.error("Não foi possível atualizar o comprovativo."),
