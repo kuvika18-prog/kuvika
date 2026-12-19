@@ -8,7 +8,6 @@ import { z } from "zod";
 import { AuthLayout } from "@/components/auth/auth-layout";
 import { Field } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -18,7 +17,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { useRedirectSignedIn } from "@/hooks/use-redirect-signed-in";
 import { authService } from "@/services";
 
@@ -46,7 +44,6 @@ function LoginPage() {
   useRedirectSignedIn();
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
-  const [remember, setRemember] = useState(true);
   const [forgotOpen, setForgotOpen] = useState(false);
   const [forgotEmail, setForgotEmail] = useState("");
   const form = useForm<FormValues>({
@@ -99,12 +96,7 @@ function LoginPage() {
         </Field>
 
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Checkbox id="remember" checked={remember} onCheckedChange={(v) => setRemember(v === true)} />
-            <Label htmlFor="remember" className="cursor-pointer text-sm font-normal">
-              Lembrar-me
-            </Label>
-          </div>
+          <span className="text-xs text-muted-foreground">A sessão é gerida com segurança pelo Supabase Auth.</span>
           <button
             type="button"
             className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
