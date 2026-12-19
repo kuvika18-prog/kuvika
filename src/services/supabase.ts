@@ -1,6 +1,7 @@
 import type {
   Accountant,
   AccountantCompany,
+  BankCode,
   ActivityItem,
   BankAccount,
   BankStatement,
@@ -80,9 +81,38 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
     .map((membership: any) => membership.companies as CompanyRow | null)
     .find((company: CompanyRow | null) => company !== null);
 
+  const [whatsappResult, bankAccountsResult, settingsResult] = companyRow
+    ? await Promise.all([
+        supabase.from("whatsapp_connections").select("*").eq("company_id", companyRow.id).maybeSingle(),
+        supabase.from("bank_accounts").select("*").eq("company_id", companyRow.id).order("created_at"),
+        supabase.from("company_settings").select("whatsapp_templates").eq("company_id", companyRow.id).maybeSingle(),
+      ])
+    : [{ data: null }, { data: [] }, { data: null }];
+  const connection = whatsappResult.data as any;
+  const bankAccounts = (bankAccountsResult.data ?? []).map((row: any) => ({
+    id: row.id, bank: row.bank_code as BankCode, holder: row.holder_name, iban: row.iban,
+    primary: row.is_primary, status: row.is_active ? "ativa" : "inativa",
+  }));
+  const templates = {
+    ...appStore.getState().templates,
+    ...((settingsResult.data as any)?.whatsapp_templates ?? {}),
+  };
+
   appStore.setState({
     registeredUsers: [user],
     companies: companyRow ? { [user.id]: mapCompany(companyRow) } : {},
+    bankAccounts,
+    templates,
+    whatsapp: connection ? {
+      status: connection.status,
+      phoneNumber: connection.phone_number ?? "",
+      lastConnectedAt: connection.last_connected_at,
+      messagesReceived: connection.messages_received ?? 0,
+      receiptsProcessed: connection.receipts_processed ?? 0,
+    } : {
+      status: "desconectado", phoneNumber: "", lastConnectedAt: null,
+      messagesReceived: 0, receiptsProcessed: 0,
+    },
     session: { userId: user.id, activeRole: user.roles[0] },
     hydrated: true,
   });
@@ -104,7 +134,7 @@ function toReceipt(row: any): Receipt {
     receivedAt: row.received_at,
     customerName: row.customer_name ?? "Cliente não identificado",
     customerPhone: row.customer_phone ?? "",
-    bank: row.bank_code ?? "OUTRO",
+    bank: (row.bank_code ?? "OUTRO") as BankCode,
     channel: row.payment_method ?? row.bank_code ?? "Não identificado",
     method: row.payment_method ?? "transferencia",
     reference: row.reference ?? "Sem referência",
@@ -358,14 +388,14 @@ export const supabaseReconciliationService: ReconciliationService = {
     const { data: existing } = await supabase.from("reconciliations")
       .select("id").eq("bank_transaction_id", transactionId).maybeSingle();
     const payload = {
-      company_id: companyId, receipt_id: receiptId, bank_transaction_id: transactionId,
+      receipt_id: receiptId, bank_transaction_id: transactionId,
       status: Number(receipt.amount) === Number(transaction.amount) ? "conciliado" : "divergencia",
       difference: Number(transaction.amount) - Number(receipt.amount),
       matched_by: ["manual"], is_manual: true, matched_by_user_id: userId,
     };
     const result = existing?.id
       ? await supabase.from("reconciliations").update(payload).eq("id", existing.id)
-      : await supabase.from("reconciliations").insert(payload);
+      : await supabase.from("reconciliations").insert({ ...payload, company_id: companyId });
     if (result.error) throw result.error;
   },
 
@@ -393,10 +423,12 @@ export const supabaseReconciliationService: ReconciliationService = {
       await supabase.storage.from("kuvika-statements").remove([path]);
       throw error;
     }
-    return {
+    const savedStatement: BankStatement = {
       id: data.id, fileName: data.file_name, sizeBytes: data.file_size_bytes,
       importedAt: data.created_at, movements: 0,
     };
+    appStore.setState({ statement: savedStatement });
+    return savedStatement;
   },
 
   async reset() {
