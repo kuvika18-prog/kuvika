@@ -17,6 +17,10 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as AccountantIndexRouteImport } from './routes/accountant.index'
 import { Route as AppIndexRouteImport } from './routes/app.index'
 import { Route as AppDashboardRouteImport } from './routes/app.dashboard'
+import { Route as AppReceiptsRouteImport } from './routes/app.receipts'
+import { Route as AppReconciliationRouteImport } from './routes/app.reconciliation'
+import { Route as AppWhatsappRouteImport } from './routes/app.whatsapp'
+import { Route as AppSettingsRouteImport } from './routes/app.settings'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -59,6 +63,27 @@ const AppDashboardRoute = AppDashboardRouteImport.update({
   getParentRoute: () => AppRoute,
 } as any)
 
+const AppReceiptsRoute = AppReceiptsRouteImport.update({
+  id: '/receipts',
+  path: '/receipts',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReconciliationRoute = AppReconciliationRouteImport.update({
+  id: '/reconciliation',
+  path: '/reconciliation',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppWhatsappRoute = AppWhatsappRouteImport.update({
+  id: '/whatsapp',
+  path: '/whatsapp',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/accountant': typeof AccountantRouteWithChildren
@@ -66,6 +91,18 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/register': typeof RegisterRoute
   '/app/dashboard': typeof AppDashboardRoute
+  '/app/receipts': typeof AppReceiptsRoute
+  '/app/reconciliation': typeof AppReconciliationRoute
+  '/app/whatsapp': typeof AppWhatsappRoute
+  '/app/settings': typeof AppSettingsRoute
+  '/app/receipts': typeof AppReceiptsRoute
+  '/app/reconciliation': typeof AppReconciliationRoute
+  '/app/whatsapp': typeof AppWhatsappRoute
+  '/app/settings': typeof AppSettingsRoute
+  '/app/receipts': typeof AppReceiptsRoute
+  '/app/reconciliation': typeof AppReconciliationRoute
+  '/app/whatsapp': typeof AppWhatsappRoute
+  '/app/settings': typeof AppSettingsRoute
   '/accountant/': typeof AccountantIndexRoute
   '/app/': typeof AppIndexRoute
 }
@@ -97,10 +134,18 @@ export interface FileRouteTypes {
     | '/login'
     | '/register'
     | '/app/dashboard'
+    | '/app/receipts'
+    | '/app/reconciliation'
+    | '/app/whatsapp'
+    | '/app/settings'
+    | '/app/receipts'
+    | '/app/reconciliation'
+    | '/app/whatsapp'
+    | '/app/settings'
     | '/accountant/'
     | '/app/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/register' | '/app/dashboard' | '/accountant' | '/app'
+  to: '/' | '/login' | '/register' | '/app/dashboard' | '/app/receipts' | '/app/reconciliation' | '/app/whatsapp' | '/app/settings' | '/accountant' | '/app'
   id:
     | '__root__'
     | '/'
@@ -172,6 +217,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/app/receipts': {
+      id: '/app/receipts'
+      path: '/receipts'
+      fullPath: '/app/receipts'
+      preLoaderRoute: typeof AppReceiptsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/reconciliation': {
+      id: '/app/reconciliation'
+      path: '/reconciliation'
+      fullPath: '/app/reconciliation'
+      preLoaderRoute: typeof AppReconciliationRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/whatsapp': {
+      id: '/app/whatsapp'
+      path: '/whatsapp'
+      fullPath: '/app/whatsapp'
+      preLoaderRoute: typeof AppWhatsappRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/settings': {
+      id: '/app/settings'
+      path: '/settings'
+      fullPath: '/app/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/app/dashboard': {
       id: '/app/dashboard'
       path: '/dashboard'
@@ -196,11 +269,19 @@ const AccountantRouteWithChildren = AccountantRoute._addFileChildren(
 
 interface AppRouteChildren {
   AppDashboardRoute: typeof AppDashboardRoute
+  AppReceiptsRoute: typeof AppReceiptsRoute
+  AppReconciliationRoute: typeof AppReconciliationRoute
+  AppWhatsappRoute: typeof AppWhatsappRoute
+  AppSettingsRoute: typeof AppSettingsRoute
   AppIndexRoute: typeof AppIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppDashboardRoute: AppDashboardRoute,
+  AppReceiptsRoute: AppReceiptsRoute,
+  AppReconciliationRoute: AppReconciliationRoute,
+  AppWhatsappRoute: AppWhatsappRoute,
+  AppSettingsRoute: AppSettingsRoute,
   AppIndexRoute: AppIndexRoute,
 }
 
