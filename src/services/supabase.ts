@@ -1,6 +1,7 @@
 import type {
   Accountant,
   AccountantCompany,
+  AuditFeedback,
   BankCode,
   ActivityItem,
   BankAccount,
@@ -168,6 +169,9 @@ function toReceipt(row: any): Receipt {
     reference: row.reference ?? extracted.reference ?? "Sem referência",
     amount: row.amount == null ? 0 : Number(row.amount),
     status,
+    auditStatus,
+    auditSignals,
+    auditFeedback: row.feedback_humano ?? null,
     fileName: row.file_name ?? "Comprovativo",
     fileSizeKb: Math.round(Number(row.file_size_bytes ?? 0) / 1024),
     filePath: row.file_path ?? null,
