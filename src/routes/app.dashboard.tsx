@@ -1,0 +1,221 @@
+import { useQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import {
+  CheckCircle,
+  Clock,
+  FileCheck,
+  FileText,
+  Landmark,
+  MessageCircle,
+  MoreHorizontal,
+  ShieldAlert,
+  TrendingUp,
+} from "lucide-react";
+import { useState } from "react";
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { BalcaoPanel } from "@/components/dashboard/balcao-panel";
+import { ReceiptDrawer } from "@/components/receipts/receipt-drawer";
+import { StatementUpload } from "@/components/reconciliation/statement-upload";
+import { ReceiptStatusBadge, ToneBadge, TONE_ICON_CLASS, type Tone } from "@/components/shared/status-badge";
+import { ErrorState, KpiCard, PageHeader, Panel, PanelHeader, TableSkeleton } from "@/components/shared/ui-blocks";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useReceipts, useSetReceiptStatus } from "@/hooks/use-receipts";
+import { cn } from "@/lib/utils";
+import { dashboardService, queryKeys } from "@/services";
+import type { ActivityItem } from "@/types";
+import { formatKz, formatKzCompact, formatTime } from "@/utils/format";
+
+export const Route = createFileRoute("/app/dashboard")({
+  head: () => ({ meta: [{ title: "Painel Principal — Kuvika" }] }),
+  component: DashboardPage,
+});
+
+const ACTIVITY: Record<ActivityItem["kind"], { icon: typeof Clock; tone: Tone }> = {
+  whatsapp: { icon: MessageCircle, tone: "success" },
+  pdf: { icon: FileText, tone: "info" },
+  fraude: { icon: ShieldAlert, tone: "danger" },
+  validado: { icon: FileCheck, tone: "success" },
+  conciliado: { icon: Landmark, tone: "neutral" },
+};
+
+function DashboardPage() {
+  const summary = useQuery({ queryKey: queryKeys.dashboardSummary, queryFn: () => dashboardService.getSummary() });
+  const activity = useQuery({ queryKey: queryKeys.dashboardActivity, queryFn: () => dashboardService.getActivity() });
+  const weekly = useQuery({ queryKey: queryKeys.dashboardWeekly, queryFn: () => dashboardService.getWeekly() });
+  const receipts = useReceipts();
+  const setStatus = useSetReceiptStatus();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const latest = receipts.data?.slice(0, 5) ?? [];
+  const open = receipts.data?.find((r) => r.id === openId) ?? null;
+  const s = summary.data;
+
+  return (
+    <>
+      <PageHeader title="Dashboard da Empresa" subtitle="Monitorização de pagamentos em tempo real." />
+
+      <BalcaoPanel />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          title="Total Confirmado Hoje"
+          value={s ? formatKz(s.confirmedToday) : ""}
+          icon={CheckCircle}
+          tone="success"
+          loading={summary.isPending}
+          footer={
+            s && (
+              <ToneBadge tone="success" icon={TrendingUp}>
+                {s.confirmedTrend}
+              </ToneBadge>
+            )
+          }
+        />
+        <KpiCard title="Comprovativos Validados" value={String(s?.validated24h ?? "")} icon={FileCheck} tone="info" loading={summary.isPending} footer="Últimas 24h" />
+        <KpiCard
+          title="Fraudes Bloqueadas"
+          value={String(s?.fraudsBlocked ?? "")}
+          icon={ShieldAlert}
+          tone="danger"
+          loading={summary.isPending}
+          footer={s && <ToneBadge tone="danger">{s.fraudsBlocked} tentativas identificadas</ToneBadge>}
+        />
+        <KpiCard title="Pendentes de Extrato" value={String(s?.pendingStatement ?? "")} icon={Clock} tone="warning" loading={summary.isPending} footer="Aguardando conciliação" />
+      </div>
+
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
+          <Panel>
+            <PanelHeader
+              title="Últimos Pagamentos Recebidos (WhatsApp)"
+              actions={
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/app/receipts">Ver todos</Link>
+                </Button>
+              }
+            />
+            {receipts.isPending ? (
+              <TableSkeleton rows={5} />
+            ) : receipts.isError ? (
+              <ErrorState onRetry={() => void receipts.refetch()} />
+            ) : (
+              <div className="overflow-x-auto">
+                <Table className="min-w-[720px]">
+                  <TableHeader>
+                    <TableRow className="bg-muted/50 hover:bg-muted/50">
+                      <TableHead className="pl-5">Cliente</TableHead>
+                      <TableHead>Canal / Banco</TableHead>
+                      <TableHead className="text-right">Valor (Kz)</TableHead>
+                      <TableHead>Nº Operação</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead className="pr-5 text-right">Ações</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {latest.map((r) => (
+                      <TableRow key={r.id}>
+                        <TableCell className="pl-5 font-medium">{r.customerName}</TableCell>
+                        <TableCell className="text-muted-foreground">{r.channel}</TableCell>
+                        <TableCell className="tnum text-right font-medium">{formatKz(r.amount)}</TableCell>
+                        <TableCell className="tnum text-muted-foreground">{r.reference}</TableCell>
+                        <TableCell>
+                          <ReceiptStatusBadge status={r.status} />
+                        </TableCell>
+                        <TableCell className="pr-5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <Button variant="outline" size="sm" className="h-8" onClick={() => setOpenId(r.id)}>
+                              Ver Talão
+                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="outline" size="icon" className="size-8" aria-label={`Mais ações para ${r.customerName}`}>
+                                  <MoreHorizontal className="size-4" aria-hidden />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onSelect={() => setOpenId(r.id)}>Abrir Raio-X de Fraude</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => setStatus.mutate({ id: r.id, status: "suspeito" })}>
+                                  Marcar como suspeito
+                                </DropdownMenuItem>
+                                <DropdownMenuItem asChild>
+                                  <Link to="/app/reconciliation" search={{ q: r.reference }}>
+                                    Ver no extrato
+                                  </Link>
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </Panel>
+
+          <Panel>
+            <PanelHeader title="Recebimentos dos últimos 7 dias" description="Valores ilustrativos de demonstração, em Kz." />
+            <div className="h-64 p-5">
+              {weekly.isPending ? (
+                <Skeleton className="size-full" />
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weekly.data ?? []} barGap={4}>
+                    <CartesianGrid vertical={false} stroke="var(--border)" />
+                    <XAxis dataKey="dia" tickLine={false} axisLine={false} fontSize={12} stroke="var(--muted-foreground)" />
+                    <YAxis tickLine={false} axisLine={false} fontSize={12} width={48} stroke="var(--muted-foreground)" tickFormatter={(v: number) => formatKzCompact(v)} />
+                    <Tooltip
+                      cursor={{ fill: "var(--muted)" }}
+                      formatter={(value: number, name: string) => [formatKz(value), name === "confirmado" ? "Confirmado" : "Pendente"]}
+                      contentStyle={{ borderRadius: 10, border: "1px solid var(--border)", fontSize: 12 }}
+                    />
+                    <Bar dataKey="confirmado" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                    <Bar dataKey="pendente" fill="var(--chart-4)" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </Panel>
+        </div>
+
+        <Panel className="self-start">
+          <PanelHeader title="Atividade em Tempo Real" />
+          {activity.isPending ? (
+            <TableSkeleton rows={5} />
+          ) : (
+            <ol className="divide-y px-5">
+              {(activity.data ?? []).map((item) => {
+                const a = ACTIVITY[item.kind];
+                return (
+                  <li key={item.id} className="flex items-start gap-3 py-3">
+                    <span className={cn("mt-0.5 grid size-7 shrink-0 place-items-center rounded-full", TONE_ICON_CLASS[a.tone])}>
+                      <a.icon className="size-3.5" aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-foreground">{item.title}</p>
+                      <p className="truncate text-xs text-muted-foreground">{item.detail}</p>
+                    </div>
+                    <span className="tnum shrink-0 text-xs text-muted-foreground">{formatTime(item.at)}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <div className="border-t p-5">
+            <StatementUpload compact />
+          </div>
+        </Panel>
+      </div>
+
+      <ReceiptDrawer receipt={open} onClose={() => setOpenId(null)} />
+    </>
+  );
+}

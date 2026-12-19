@@ -87,3 +87,9 @@ export const MONTHS_PT = [
 export function monthName(month: number): string {
   return MONTHS_PT[month - 1] ?? "";
 }
+
+/** YYYY-MM-DD no fuso de Luanda, para comparar com filtros de data. */
+export function isoDay(iso: string): string {
+  const p = parts(iso);
+  return `${p["year"] ?? ""}-${p["month"] ?? ""}-${p["day"] ?? ""}`;
+}
