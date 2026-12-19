@@ -56,7 +56,7 @@ export interface VerificationStage {
 
 /** Resultado SIMULADO da análise de um comprovativo. Não é uma verificação bancária real. */
 export interface FraudAnalysis {
-  riskScore: number;
+  riskScore: number | null;
   sha256: string;
   pdfProducer: string;
   pdfMetadata: string;
@@ -83,6 +83,8 @@ export interface Receipt {
   status: ReceiptStatus;
   fileName: string;
   fileSizeKb: number;
+  filePath: string | null;
+  mimeType: string | null;
   analysis: FraudAnalysis;
 }
 
