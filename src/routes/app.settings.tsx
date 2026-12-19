@@ -37,7 +37,7 @@ function SettingsPage() {
     setBankAccounts((data ?? []).map((row: any) => ({
       id: row.id, bank: row.bank_code, holder: row.holder_name,
       accountType: row.account_type ?? "iban", iban: row.iban ?? "",
-      phoneNumber: row.phone_number ?? "", primary: row.is_primary,
+      phoneNumber: row.phone_number ?? "",
       status: row.is_active ? "ativa" : "inativa",
     })));
   }, [company?.id]);
@@ -72,7 +72,7 @@ function SettingsPage() {
         const { error } = await supabase.from("bank_accounts").insert({
           company_id: company.id, bank_code: "MCX", holder_name: holder.trim(),
           account_type: "multicaixa_phone", iban: null, phone_number: normalized,
-          is_primary: bankAccounts.length === 0, is_active: true,
+          is_active: true,
         });
         if (error) throw error;
         toast.success("Número Multicaixa Express adicionado.");
@@ -80,7 +80,7 @@ function SettingsPage() {
       } else {
         if (!iban.trim()) { toast.error("Preencha o IBAN."); return; }
         await companyService.addBankAccount({
-          bank, holder: holder.trim(), iban: iban.trim(), primary: bankAccounts.length === 0, status: "ativa",
+          bank, holder: holder.trim(), iban: iban.trim(), status: "ativa",
         });
         toast.success("Conta bancária adicionada.");
         setIban("");
@@ -112,19 +112,8 @@ function SettingsPage() {
               <div>
                 <p className="font-medium">{account.accountType === "multicaixa_phone" ? "Multicaixa Express" : account.bank} · {account.holder}</p>
                 <p className="text-sm text-muted-foreground">{account.accountType === "multicaixa_phone" ? account.phoneNumber : account.iban}</p>
-                {account.primary && <p className="text-xs text-emerald-700">Conta principal</p>}
               </div>
               <div className="flex gap-2">
-                {!account.primary && <Button size="sm" variant="outline" onClick={async () => {
-                  try {
-                    const { error } = await supabase.from("bank_accounts").update({ is_primary: false }).eq("company_id", company.id);
-                    if (error) throw error;
-                    const { error: setError } = await supabase.from("bank_accounts").update({ is_primary: true }).eq("id", account.id).eq("company_id", company.id);
-                    if (setError) throw setError;
-                    await loadBankAccounts();
-                    toast.success("Conta principal actualizada.");
-                  } catch (error) { toast.error(error instanceof Error ? error.message : "Erro ao actualizar conta."); }
-                }}>Definir principal</Button>}
                 <Button size="sm" variant="ghost" onClick={async () => {
                   try {
                     await companyService.removeBankAccount(account.id);

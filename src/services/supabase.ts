@@ -98,7 +98,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
     iban: String(row.iban ?? "").replace(/[\\s.-]/g, "").toUpperCase(),
     accountType: row.account_type === "multicaixa_phone" ? "multicaixa_phone" : "iban",
     phoneNumber: row.phone_number ?? undefined,
-    primary: row.is_primary, status: row.is_active ? "ativa" : "inativa",
+    status: row.is_active ? "ativa" : "inativa",
   }));
   const templates = {
     ...appStore.getState().templates,
@@ -534,7 +534,7 @@ async function refreshBankAccounts(): Promise<void> {
       iban: String(row.iban ?? "").replace(/[\\s.-]/g, "").toUpperCase(),
       accountType: row.account_type === "multicaixa_phone" ? "multicaixa_phone" : "iban",
       phoneNumber: row.phone_number ?? undefined,
-      primary: row.is_primary, status: row.is_active ? "ativa" : "inativa",
+      status: row.is_active ? "ativa" : "inativa",
     })),
   });
 }
@@ -562,7 +562,6 @@ export const supabaseCompanyService: CompanyService = {
       account_type: accountType,
       iban: accountType === "iban" ? normalizedIban : null,
       phone_number: accountType === "multicaixa_phone" ? normalizedPhone : null,
-      is_primary: account.primary,
       is_active: account.status === "ativa",
     });
     if (error) throw error;
@@ -570,14 +569,6 @@ export const supabaseCompanyService: CompanyService = {
   },
   async removeBankAccount(id) {
     const { error } = await supabase.from("bank_accounts").delete().eq("id", id);
-    if (error) throw error;
-    await refreshBankAccounts();
-  },
-  async setPrimaryAccount(id) {
-    const companyId = requireCompany();
-    const { error: clearError } = await supabase.from("bank_accounts").update({ is_primary: false }).eq("company_id", companyId);
-    if (clearError) throw clearError;
-    const { error } = await supabase.from("bank_accounts").update({ is_primary: true }).eq("id", id).eq("company_id", companyId);
     if (error) throw error;
     await refreshBankAccounts();
   },
