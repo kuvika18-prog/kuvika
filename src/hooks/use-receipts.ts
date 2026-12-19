@@ -12,7 +12,12 @@ export function useReceipts() {
     const userId = state.session?.userId;
     return userId ? state.companies[userId]?.id : undefined;
   });
-  const query = useQuery({ queryKey: queryKeys.receipts, queryFn: () => receiptService.list() });
+  const tenantReceiptsKey = [...queryKeys.receipts, companyId ?? "no-company"] as const;
+  const query = useQuery({
+    queryKey: tenantReceiptsKey,
+    queryFn: () => receiptService.list(),
+    enabled: Boolean(companyId),
+  });
 
   useEffect(() => {
     if (!companyId) return;
@@ -24,10 +29,10 @@ export function useReceipts() {
         table: "receipts",
         filter: `company_id=eq.${companyId}`,
       }, () => {
-        void client.invalidateQueries({ queryKey: queryKeys.receipts });
-        void client.invalidateQueries({ queryKey: queryKeys.dashboardSummary });
-        void client.invalidateQueries({ queryKey: queryKeys.dashboardActivity });
-        void client.invalidateQueries({ queryKey: queryKeys.dashboardWeekly });
+        void client.invalidateQueries({ queryKey: tenantReceiptsKey });
+        void client.invalidateQueries({ queryKey: [...queryKeys.dashboardSummary, companyId ?? "no-company"] });
+        void client.invalidateQueries({ queryKey: [...queryKeys.dashboardActivity, companyId ?? "no-company"] });
+        void client.invalidateQueries({ queryKey: [...queryKeys.dashboardWeekly, companyId ?? "no-company"] });
       })
       .subscribe((status) => {
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
@@ -50,15 +55,20 @@ const MESSAGES: Partial<Record<ReceiptStatus, string>> = {
 
 export function useSetReceiptStatus() {
   const client = useQueryClient();
+  const companyId = useAppStore((state) => {
+    const userId = state.session?.userId;
+    return userId ? state.companies[userId]?.id : undefined;
+  });
+  const tenantReceiptsKey = [...queryKeys.receipts, companyId ?? "no-company"] as const;
   return useMutation({
     mutationFn: (input: { id: string; status: ReceiptStatus }) =>
       receiptService.setStatus(input.id, input.status),
     onSuccess: async (_data, input) => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: queryKeys.receipts }),
-        client.invalidateQueries({ queryKey: queryKeys.reconciliation }),
-        client.invalidateQueries({ queryKey: queryKeys.dashboardSummary }),
-        client.invalidateQueries({ queryKey: queryKeys.dashboardWeekly }),
+        client.invalidateQueries({ queryKey: tenantReceiptsKey }),
+        client.invalidateQueries({ queryKey: [...queryKeys.reconciliation, companyId ?? "no-company"] }),
+        client.invalidateQueries({ queryKey: [...queryKeys.dashboardSummary, companyId ?? "no-company"] }),
+        client.invalidateQueries({ queryKey: [...queryKeys.dashboardWeekly, companyId ?? "no-company"] }),
       ]);
       toast.success(MESSAGES[input.status] ?? "Estado atualizado", {
         description: "Alteração gravada na base de dados.",

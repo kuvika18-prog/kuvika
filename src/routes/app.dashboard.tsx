@@ -27,6 +27,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useReceipts, useSetReceiptStatus } from "@/hooks/use-receipts";
+import { useAppStore } from "@/state/app-store";
 import { cn } from "@/lib/utils";
 import { dashboardService, queryKeys } from "@/services";
 import type { ActivityItem } from "@/types";
@@ -46,9 +47,13 @@ const ACTIVITY: Record<ActivityItem["kind"], { icon: typeof Clock; tone: Tone }>
 };
 
 function DashboardPage() {
-  const summary = useQuery({ queryKey: queryKeys.dashboardSummary, queryFn: () => dashboardService.getSummary() });
-  const activity = useQuery({ queryKey: queryKeys.dashboardActivity, queryFn: () => dashboardService.getActivity() });
-  const weekly = useQuery({ queryKey: queryKeys.dashboardWeekly, queryFn: () => dashboardService.getWeekly() });
+  const companyId = useAppStore((state) => {
+    const userId = state.session?.userId;
+    return userId ? state.companies[userId]?.id : undefined;
+  });
+  const summary = useQuery({ queryKey: [...queryKeys.dashboardSummary, companyId ?? "no-company"], queryFn: () => dashboardService.getSummary(), enabled: Boolean(companyId) });
+  const activity = useQuery({ queryKey: [...queryKeys.dashboardActivity, companyId ?? "no-company"], queryFn: () => dashboardService.getActivity(), enabled: Boolean(companyId) });
+  const weekly = useQuery({ queryKey: [...queryKeys.dashboardWeekly, companyId ?? "no-company"], queryFn: () => dashboardService.getWeekly(), enabled: Boolean(companyId) });
   const receipts = useReceipts();
   const setStatus = useSetReceiptStatus();
   const [openId, setOpenId] = useState<string | null>(null);

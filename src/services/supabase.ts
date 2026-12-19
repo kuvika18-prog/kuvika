@@ -76,7 +76,8 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
   const { data: memberships, error: membershipError } = await supabase
     .from("company_members")
     .select("role, companies!company_members_company_id_fkey(*)")
-    .eq("user_id", authUser.id);
+    .eq("user_id", authUser.id)
+    .eq("link_status", "ativo");
   if (membershipError) throw membershipError;
 
   const companyRow = (memberships ?? [])
@@ -85,7 +86,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
 
   const [whatsappResult, bankAccountsResult, settingsResult] = companyRow
     ? await Promise.all([
-        supabase.from("whatsapp_connections").select("*").eq("company_id", companyRow.id).maybeSingle(),
+        supabase.from("whatsapp_connections").select("company_id,phone_number,status,last_connected_at,messages_received,receipts_processed").eq("company_id", companyRow.id).maybeSingle(),
         supabase.from("bank_accounts").select("*").eq("company_id", companyRow.id).order("created_at"),
         supabase.from("company_settings").select("whatsapp_templates").eq("company_id", companyRow.id).maybeSingle(),
       ])
