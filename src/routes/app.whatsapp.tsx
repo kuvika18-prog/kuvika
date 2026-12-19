@@ -36,7 +36,7 @@ type EngineStatus = {
   lastError: string | null;
 };
 
-const API_BASE_URL = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\/$/, "");
+const API_BASE_URL = ((import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\/$/, "");
 
 async function engineRequest(companyId: string, path: string, init: RequestInit = {}) {
   if (!API_BASE_URL) throw new Error("VITE_API_BASE_URL não está configurada na Netlify.");
@@ -73,9 +73,9 @@ function WhatsAppPage() {
   });
 
   const requestConnection = async (method: "qr" | "pairing_code") => {
-    if (!company?.id) return toast.error("Não foi encontrada uma empresa associada à conta.");
+    if (!company?.id) { toast.error("Não foi encontrada uma empresa associada à conta."); return; }
     if (method === "pairing_code" && phone.replace(/\\D/g, "").length < 9) {
-      return toast.error("Indique o número completo com indicativo internacional, por exemplo +244.");
+      toast.error("Indique o número completo com indicativo internacional, por exemplo +244."); return;
     }
     setRequesting(true);
     try {
