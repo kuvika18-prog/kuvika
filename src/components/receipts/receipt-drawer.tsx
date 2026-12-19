@@ -9,7 +9,7 @@ import { ReceiptStatusBadge, ToneBadge, type Tone } from "@/components/shared/st
 import { ConfirmDialog } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useSetReceiptStatus } from "@/hooks/use-receipts";
+import { useSetReceiptAuditFeedback, useSetReceiptStatus } from "@/hooks/use-receipts";
 import { cn } from "@/lib/utils";
 import { receiptService } from "@/services";
 import type { CheckState, Receipt, ReceiptStatus } from "@/types";
@@ -43,7 +43,7 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
   const navigate = useNavigate();
-  const mutation = useSetReceiptStatus();
+  const mutation = useSetReceiptStatus();\n  const feedbackMutation = useSetReceiptAuditFeedback();
   const a = receipt.analysis;
   // The backend audit certificate stores an authenticity score (100 minus penalties).
   const authenticity = a.riskScore === null ? null : Math.max(0, Math.min(100, a.riskScore));
@@ -91,7 +91,15 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
       <SheetHeader className="space-y-1 border-b px-6 py-4 pr-12 text-left">
         <div className="flex flex-wrap items-center gap-2">
           <SheetTitle className="text-lg">Comprovativo {receipt.reference}</SheetTitle>
-          <ReceiptStatusBadge status={receipt.status} />
+          {receipt.auditStatus === "aprovado" ? (
+            <ToneBadge tone="success" icon={Check}>Aprovado Automático</ToneBadge>
+          ) : receipt.auditStatus === "fraude" ? (
+            <ToneBadge tone="danger" icon={ShieldAlert}>Fraude Bloqueada</ToneBadge>
+          ) : receipt.auditStatus === "talao_antigo" ? (
+            <ToneBadge tone="warning" icon={Clock}>Atenção: Talão Antigo</ToneBadge>
+          ) : receipt.auditStatus === "revisao_manual" ? (
+            <ToneBadge tone="warning" icon={AlertTriangle}>Revisão Manual</ToneBadge>
+          ) : <ReceiptStatusBadge status={receipt.status} />}
         </div>
         <SheetDescription>
           {receipt.customerName} · {receipt.channel} · {formatDateTime(receipt.receivedAt)}
@@ -163,7 +171,7 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
         <section aria-labelledby="xray-title" className="space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h3 id="xray-title" className="text-sm font-semibold text-foreground">Raio-X de Fraude</h3>
-            <ToneBadge tone={risk ? risk.tone : "neutral"}>{risk ? "Análise registada" : "Aguardando auditoria"}</ToneBadge>
+            <ToneBadge tone={authenticity === null ? "neutral" : authenticityTone}>{authenticity === null ? "Aguardando auditoria" : "Análise registada"}</ToneBadge>
           </div>
 
           <div className="rounded-xl border bg-card p-4">
@@ -200,6 +208,33 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
               </ul>
             ) : (
               <p className="px-4 py-4 text-sm text-muted-foreground">O motor de auditoria ainda não registou verificações para este ficheiro.</p>
+            )}
+          </div>
+
+
+          <div className="rounded-xl border bg-card">
+            <p className="border-b px-4 py-3 text-sm font-semibold">Pareceres do motor forense</p>
+            {receipt.auditSignals?.length ? (
+              <ul className="divide-y">
+                {receipt.auditSignals.map((signal) => (
+                  <li key={signal.id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium text-foreground">{signal.id.replaceAll("_", " ")}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{signal.evidencia}</p>
+                    </div>
+                    <ToneBadge tone={signal.passou ? "success" : signal.veto ? "danger" : signal.peso === 0 ? "neutral" : "warning"}>
+                      {signal.peso === 0 ? "Não executado" : signal.passou ? "Passou" : signal.veto ? "Veto" : "Atenção"}
+                    </ToneBadge>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="px-4 py-4 text-sm text-muted-foreground">Ainda não existem sinais forenses detalhados para este documento.</p>
+            )}
+            {receipt.auditFeedback && (
+              <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+                Feedback humano registado: {receipt.auditFeedback === "confirmado_real" ? "Confirmado Autêntico" : "Confirmado Fraude"}
+              </p>
             )}
           </div>
 
@@ -250,6 +285,14 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
           void navigate({ to: "/app/reconciliation", search: { q: receipt.reference } });
         }}>
           <Landmark className="size-4" aria-hidden /> Ver Extrato Correspondente
+        </Button>
+        <Button variant="outline" disabled={feedbackMutation.isPending || mutation.isPending}
+          onClick={() => feedbackMutation.mutate({ id: receipt.id, feedback: "confirmado_real" })}>
+          <Check className="size-4" aria-hidden /> Confirmar Autêntico
+        </Button>
+        <Button variant="outline" disabled={feedbackMutation.isPending || mutation.isPending}
+          onClick={() => feedbackMutation.mutate({ id: receipt.id, feedback: "confirmado_fraude" })}>
+          <ShieldAlert className="size-4" aria-hidden /> Confirmar Fraude
         </Button>
         <Button variant="outline" disabled={mutation.isPending} onClick={() => setPending("rejeitado")}>
           <X className="size-4" aria-hidden /> Rejeitar Comprovativo
