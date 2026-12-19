@@ -11,14 +11,8 @@ import type {
   User,
   WhatsAppConnection,
 } from "@/types";
-import { DEFAULT_TEMPLATES } from "@/data/mock/templates";
 
-/**
- * Estado central da aplicação de demonstração.
- * Guarda apenas preferências e dados simulados no navegador — nunca credenciais
- * nem dados bancários reais. Quando a API real existir, os serviços em
- * src/services passam a ler do servidor e este estado fica só com a sessão e as preferências.
- */
+/** Estado de interface. Sessões e dados financeiros são carregados do Supabase. */
 export interface NotificationPrefs {
   newReceipt: boolean;
   fraudAlert: boolean;
@@ -56,42 +50,30 @@ const defaults: PersistedState = {
   session: null,
   registeredUsers: [],
   companies: {},
-  bankAccounts: [
-    {
-      id: "cta-1",
-      bank: "BAI",
-      holder: "Restaurante Kamba, Lda.",
-      iban: "AO06 0040 0000 0000 0000 1017 0",
-      primary: true,
-      status: "ativa",
-    },
-    {
-      id: "cta-2",
-      bank: "BFA",
-      holder: "Restaurante Kamba, Lda.",
-      iban: "AO06 0006 0000 0000 0000 2024 0",
-      primary: false,
-      status: "ativa",
-    },
-  ],
+  bankAccounts: [],
   accountantLink: null,
   balcaoMode: false,
   balcaoSound: false,
   notifications: { newReceipt: true, fraudAlert: true, dailySummary: false, statementReminder: true },
   twoFactor: false,
   whatsapp: {
-    status: "conectado",
-    phoneNumber: "+244 923 000 100",
-    lastConnectedAt: "2026-12-18T07:42:00Z",
-    messagesReceived: 1284,
-    receiptsProcessed: 947,
+    status: "desconectado",
+    phoneNumber: "",
+    lastConnectedAt: null,
+    messagesReceived: 0,
+    receiptsProcessed: 0,
   },
-  templates: DEFAULT_TEMPLATES,
+  templates: {
+    rececao: "Olá! Recebemos o seu comprovativo e vamos analisar os dados.",
+    confirmacao: "O seu pagamento foi confirmado.",
+    pendente: "Recebemos o comprovativo. A confirmação está pendente.",
+    suspeito: "Precisamos de validar alguns dados do comprovativo. Contacte a empresa.",
+  },
   receiptStatus: {},
   manualMatches: {},
   reconciliationRun: false,
   statement: null,
-  accountantCompanyId: "emp-kamba",
+  accountantCompanyId: "",
 };
 
 const initialState: AppState = { ...defaults, hydrated: false, balcaoEvents: [] };
@@ -101,11 +83,17 @@ const listeners = new Set<() => void>();
 
 function persist(): void {
   if (typeof window === "undefined" || !state.hydrated) return;
-  const { hydrated: _h, balcaoEvents: _e, ...rest } = state;
+  const preferences = {
+    balcaoMode: state.balcaoMode,
+    balcaoSound: state.balcaoSound,
+    notifications: state.notifications,
+    twoFactor: state.twoFactor,
+    templates: state.templates,
+  };
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
   } catch {
-    // Armazenamento indisponível: a demonstração continua só em memória.
+    // Preferências locais são opcionais.
   }
 }
 
@@ -131,10 +119,10 @@ export const appStore = {
     } catch {
       saved = {};
     }
-    state = { ...state, ...defaults, ...saved, hydrated: true };
+    state = { ...state, ...defaults, ...saved, session: null, registeredUsers: [], companies: {}, hydrated: true };
     for (const l of listeners) l();
   },
-  /** Repõe os dados de demonstração, mantendo a sessão. */
+  /** Repõe apenas preferências locais da interface. */
   resetDemo(): void {
     state = {
       ...state,
