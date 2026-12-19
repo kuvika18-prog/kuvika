@@ -50,7 +50,7 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
   useEffect(() => {
     let cancelled = false;
     setSignedUrl(null);
-    if (!receipt.filePath) return;
+    if (!receipt.filePath) { setFileLoading(false); return; }
     setFileLoading(true);
     void receiptService.getSignedUrl(receipt.filePath)
       .then((url) => { if (!cancelled) setSignedUrl(url); })
