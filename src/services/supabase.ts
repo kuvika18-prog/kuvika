@@ -142,7 +142,9 @@ function toReceipt(row: any): Receipt {
     : Array.isArray(certificate.signals) ? certificate.signals : [];
   const auditStatus = ["aprovado", "fraude", "revisao_manual", "talao_antigo"].includes(certificate.status)
     ? certificate.status as Receipt["auditStatus"] : null;
-  const status: ReceiptStatus = row.status === "em_analise" ? "pendente" : row.status;
+  // Keep the dashboard vocabulary stable while the database stores the forensic decision as `aprovado`.
+  const status: ReceiptStatus = row.status === "aprovado" ? "confirmado"
+    : row.status === "em_analise" ? "pendente" : row.status;
   const checks: Receipt["analysis"]["checks"] = [
     ...findings.map((value: string, index: number) => ({
       id: `finding-${index}`, label: "Verificação", value, state: "ok" as const,
@@ -175,6 +177,7 @@ function toReceipt(row: any): Receipt {
     auditStatus,
     auditSignals,
     auditFeedback: row.feedback_humano ?? null,
+    reconciliationStatus: row.reconciliation_status ?? "por_conciliar",
     fileName: row.file_name ?? "Comprovativo",
     fileSizeKb: Math.round(Number(row.file_size_bytes ?? 0) / 1024),
     filePath: row.file_path ?? null,
@@ -196,7 +199,7 @@ function toReceipt(row: any): Receipt {
       stages: [
         { label: "Filtro documental", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
         { label: "Extração e auditoria", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
-        { label: "Confirmação bancária", at: null, state: "pendente" as const },
+        { label: row.reconciliation_status === "conciliado" ? "Fecho de extrato: Conciliado" : "Fecho de extrato: Aguardando CSV do fim do dia", at: row.reconciliation_status === "conciliado" ? row.updated_at ?? null : null, state: row.reconciliation_status === "conciliado" ? "concluido" as const : "pendente" as const },
       ],
     },
   };
@@ -348,7 +351,7 @@ export const supabaseDashboardService: DashboardService = {
     return {
       confirmedToday,
       confirmedTrend: "Movimentos conciliados · últimas 24h",
-      validated24h: rows.filter((r: any) => r.status === "confirmado").length,
+      validated24h: rows.filter((r: any) => r.status === "confirmado" || r.status === "aprovado").length,
       fraudsBlocked: rows.filter((r: any) => r.status === "fraude").length,
       pendingStatement: count ?? 0,
     };
@@ -384,7 +387,7 @@ export const supabaseDashboardService: DashboardService = {
       const date = new Date(row.received_at);
       const key = new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", weekday: "short" }).format(date);
       const entry = days.get(key) ?? { dia: key, confirmado: 0, pendente: 0 };
-      if (row.status === "confirmado") entry.confirmado += Number(row.amount);
+      if (row.status === "confirmado" || row.status === "aprovado") entry.confirmado += Number(row.amount);
       else entry.pendente += Number(row.amount);
       days.set(key, entry);
     }
