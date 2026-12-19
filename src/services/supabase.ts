@@ -94,7 +94,10 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
     : [{ data: null }, { data: [] }, { data: null }];
   const connection = whatsappResult.data as any;
   const bankAccounts: BankAccount[] = (bankAccountsResult.data ?? []).map((row: any) => ({
-    id: row.id, bank: row.bank_code as BankCode, holder: row.holder_name, iban: row.iban,
+    id: row.id, bank: row.bank_code as BankCode, holder: row.holder_name,
+    iban: String(row.iban ?? "").replace(/[\\s.-]/g, "").toUpperCase(),
+    accountType: row.account_type === "multicaixa_phone" ? "multicaixa_phone" : "iban",
+    phoneNumber: row.phone_number ?? undefined,
     primary: row.is_primary, status: row.is_active ? "ativa" : "inativa",
   }));
   const templates = {
@@ -527,7 +530,10 @@ async function refreshBankAccounts(): Promise<void> {
   if (error) throw error;
   appStore.setState({
     bankAccounts: (data ?? []).map((row: any) => ({
-      id: row.id, bank: row.bank_code as BankCode, holder: row.holder_name, iban: row.iban,
+      id: row.id, bank: row.bank_code as BankCode, holder: row.holder_name,
+      iban: String(row.iban ?? "").replace(/[\\s.-]/g, "").toUpperCase(),
+      accountType: row.account_type === "multicaixa_phone" ? "multicaixa_phone" : "iban",
+      phoneNumber: row.phone_number ?? undefined,
       primary: row.is_primary, status: row.is_active ? "ativa" : "inativa",
     })),
   });
@@ -546,9 +552,18 @@ export const supabaseCompanyService: CompanyService = {
   },
   async addBankAccount(account) {
     const companyId = requireCompany();
+    const normalizedIban = account.iban.replace(/[\\s.-]/g, "").toUpperCase();
+    const accountType = account.accountType ?? (normalizedIban ? "iban" : "multicaixa_phone");
+    const normalizedPhone = account.phoneNumber?.replace(/\\D/g, "") ?? null;
     const { error } = await supabase.from("bank_accounts").insert({
-      company_id: companyId, bank_code: account.bank, holder_name: account.holder,
-      iban: account.iban, is_primary: account.primary, is_active: account.status === "ativa",
+      company_id: companyId,
+      bank_code: account.bank,
+      holder_name: account.holder,
+      account_type: accountType,
+      iban: accountType === "iban" ? normalizedIban : null,
+      phone_number: accountType === "multicaixa_phone" ? normalizedPhone : null,
+      is_primary: account.primary,
+      is_active: account.status === "ativa",
     });
     if (error) throw error;
     await refreshBankAccounts();
