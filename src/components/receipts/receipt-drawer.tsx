@@ -43,7 +43,8 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [fileLoading, setFileLoading] = useState(false);
   const navigate = useNavigate();
-  const mutation = useSetReceiptStatus();\n  const feedbackMutation = useSetReceiptAuditFeedback();
+  const mutation = useSetReceiptStatus();
+  const feedbackMutation = useSetReceiptAuditFeedback();
   const a = receipt.analysis;
   // The backend audit certificate stores an authenticity score (100 minus penalties).
   const authenticity = a.riskScore === null ? null : Math.max(0, Math.min(100, a.riskScore));
