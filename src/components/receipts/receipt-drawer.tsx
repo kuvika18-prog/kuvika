@@ -46,6 +46,9 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
   const mutation = useSetReceiptStatus();
   const feedbackMutation = useSetReceiptAuditFeedback();
   const a = receipt.analysis;
+  const automaticDecision = receipt.auditStatus === "aprovado" || receipt.auditStatus === "fraude";
+  const vetoReason = receipt.auditSignals?.find((signal) => signal.veto === true)?.evidencia
+    ?? (receipt.auditStatus === "fraude" ? "O score de risco ultrapassou o limite automático de segurança." : null);
   // The backend audit certificate stores an authenticity score (100 minus penalties).
   const authenticity = a.riskScore === null ? null : Math.max(0, Math.min(100, a.riskScore));
   const authenticityTone: Tone = authenticity === null ? "neutral"
@@ -93,9 +96,9 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
         <div className="flex flex-wrap items-center gap-2">
           <SheetTitle className="text-lg">Comprovativo {receipt.reference}</SheetTitle>
           {receipt.auditStatus === "aprovado" ? (
-            <ToneBadge tone="success" icon={Check}>Aprovado Automático</ToneBadge>
+            <ToneBadge tone="success" icon={Check}>Aprovado Automaticamente</ToneBadge>
           ) : receipt.auditStatus === "fraude" ? (
-            <ToneBadge tone="danger" icon={ShieldAlert}>Fraude Bloqueada</ToneBadge>
+            <ToneBadge tone="danger" icon={ShieldAlert}>Rejeitado Automaticamente (Fraude)</ToneBadge>
           ) : receipt.auditStatus === "talao_antigo" ? (
             <ToneBadge tone="warning" icon={Clock}>Atenção: Talão Antigo</ToneBadge>
           ) : receipt.auditStatus === "revisao_manual" ? (
@@ -105,6 +108,11 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
         <SheetDescription>
           {receipt.customerName} · {receipt.channel} · {formatDateTime(receipt.receivedAt)}
         </SheetDescription>
+        {receipt.auditStatus === "fraude" && (
+          <p className="px-6 text-xs font-medium text-danger" role="alert">
+            Motivo exacto do veto: {vetoReason}
+          </p>
+        )}
       </SheetHeader>
 
       <div className="grid flex-1 gap-6 overflow-y-auto bg-background p-6 lg:grid-cols-2">
@@ -295,15 +303,19 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
           onClick={() => feedbackMutation.mutate({ id: receipt.id, feedback: "confirmado_fraude" })}>
           <ShieldAlert className="size-4" aria-hidden /> Confirmar Fraude
         </Button>
-        <Button variant="outline" disabled={mutation.isPending} onClick={() => setPending("rejeitado")}>
-          <X className="size-4" aria-hidden /> Rejeitar Comprovativo
-        </Button>
-        <Button variant="outline" disabled={mutation.isPending} onClick={() => apply("suspeito")}>
-          <AlertTriangle className="size-4" aria-hidden /> Marcar como Suspeito
-        </Button>
-        <Button disabled={mutation.isPending} onClick={() => setPending("confirmado")}>
-          <Check className="size-4" aria-hidden /> Aprovar Comprovativo
-        </Button>
+        {!automaticDecision && (
+          <>
+            <Button variant="outline" disabled={mutation.isPending} onClick={() => setPending("rejeitado")}>
+              <X className="size-4" aria-hidden /> Rejeitar Comprovativo
+            </Button>
+            <Button variant="outline" disabled={mutation.isPending} onClick={() => apply("suspeito")}>
+              <AlertTriangle className="size-4" aria-hidden /> Marcar como Suspeito
+            </Button>
+            <Button disabled={mutation.isPending} onClick={() => setPending("confirmado")}>
+              <Check className="size-4" aria-hidden /> Aprovar Comprovativo
+            </Button>
+          </>
+        )}
       </div>
 
       <ConfirmDialog
