@@ -86,7 +86,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
 
   const [whatsappResult, bankAccountsResult, settingsResult] = companyRow
     ? await Promise.all([
-        supabase.from("whatsapp_connections").select("id,company_id,phone_number,status,backend_connection_id,last_connected_at,messages_received,receipts_processed,updated_at,created_at,connection_method,pairing_code_expires_at,last_activity_at,requested_action,action_requested_at,requested_phone_number").eq("company_id", companyRow.id).maybeSingle(),
+        supabase.from("whatsapp_connections").select("company_id,phone_number,status,last_connected_at,messages_received,receipts_processed").eq("company_id", companyRow.id).maybeSingle(),
         supabase.from("bank_accounts").select("*").eq("company_id", companyRow.id).order("created_at"),
         supabase.from("company_settings").select("whatsapp_templates").eq("company_id", companyRow.id).maybeSingle(),
       ])
