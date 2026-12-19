@@ -21,13 +21,15 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      # First reconcile the committed lockfile with package.json. Then enforce
-      # frozen installation in the same clean runner to catch any remaining drift.
+      # Reconcile the committed lockfile with package.json before validating it.
       - name: Install and reconcile dependencies
         run: bun install
 
       - name: Verify lockfile is synchronized
         run: bun install --frozen-lockfile
+
+      - name: Type-check frontend
+        run: bunx tsc --noEmit
 
       - name: Run tests
         run: bun run test
