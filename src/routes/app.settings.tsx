@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useCurrentCompany } from "@/hooks/use-session";
 import { companyService } from "@/services";
 import type { Company } from "@/types";
+import type { Company } from "@/types";
 import { useAppStore } from "@/state/app-store";
 
 export const Route = createFileRoute("/app/settings")({
