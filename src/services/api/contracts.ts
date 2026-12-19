@@ -88,7 +88,6 @@ export interface CompanyService {
   update(userId: string, company: Company): Promise<void>;
   addBankAccount(account: Omit<BankAccount, "id">): Promise<void>;
   removeBankAccount(id: string): Promise<void>;
-  setPrimaryAccount(id: string): Promise<void>;
   linkAccountant(code: string): Promise<AccountantLink>;
   unlinkAccountant(): Promise<void>;
 }
