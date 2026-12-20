@@ -210,8 +210,17 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
 
 function Topbar({ portal, user }: { portal: PortalRole; user: User }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [accountantSection, setAccountantSection] = useState("fiscal");
+  useEffect(() => {
+    if (portal !== "contabilista") return;
+    const onSection = (event: Event) => setAccountantSection((event as CustomEvent<string>).detail);
+    window.addEventListener("kuvika:accountant-tab", onSection);
+    return () => window.removeEventListener("kuvika:accountant-tab", onSection);
+  }, [portal]);
   const items = portal === "empresa" ? BUSINESS_NAV : ACCOUNTANT_NAV;
-  const current = items.find((i) => pathname.startsWith(i.to));
+  const current = portal === "contabilista"
+    ? ACCOUNTANT_NAV.find((item) => item.section === accountantSection)
+    : items.find((item) => pathname.startsWith(item.to));
 
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-card px-4 md:px-8">
