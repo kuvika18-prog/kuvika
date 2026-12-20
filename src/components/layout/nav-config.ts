@@ -2,9 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   Building2,
   Calculator,
-  FileSpreadsheet,
   FileText,
-  Gift,
   Landmark,
   LayoutDashboard,
   MessageCircle,
