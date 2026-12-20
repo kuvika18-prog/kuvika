@@ -290,21 +290,58 @@ function usePortalNotifications() {
   const [items, setItems] = useState<PortalNotification[]>([]);
   const [readIds, setReadIds] = useState<string[]>([]);
   const load = async () => {
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) return;
-    const [{ data }, { data: reads }] = await Promise.all([
-      supabase.from("system_notifications").select("id,title,message,notification_type,created_at,action_label,action_url").order("created_at", { ascending: false }).limit(30),
-      supabase.from("notification_reads").select("notification_id").eq("user_id", auth.user.id),
-    ]);
-    setItems((data ?? []) as PortalNotification[]);
-    setReadIds((reads ?? []).map((r: any) => r.notification_id));
+    try {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError) throw authError;
+      if (!auth.user) return;
+      const [{ data, error }, { data: reads, error: readsError }] = await Promise.all([
+        supabase.from("system_notifications").select("id,title,message,notification_type,created_at,action_label,action_url").order("created_at", { ascending: false }).limit(30),
+        supabase.from("notification_reads").select("notification_id").eq("user_id", auth.user.id),
+      ]);
+      if (error) throw error;
+      if (readsError) throw readsError;
+      setItems((data ?? []) as PortalNotification[]);
+      setReadIds((reads ?? []).map((r: any) => r.notification_id));
+    } catch (err) {
+      console.error("[Kuvika Realtime] Falha ao carregar notificações:", err);
+    }
   };
   useEffect(() => {
-    void load();
-    const channel = supabase.channel("portal-notifications")
-      .on("postgres_changes", { event: "*", schema: "public", table: "system_notifications" }, () => { void load(); })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    let active = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    const initializeRealtime = async () => {
+      try {
+        await load();
+        if (!active) return;
+
+        // Cada hook recebe um tópico exclusivo. O Banner e o botão de notificações
+        // montam este hook separadamente e nunca devem reutilizar o mesmo canal.
+        const topic = `portal-notifications-${crypto.randomUUID()}`;
+        channel = supabase.channel(topic);
+        channel
+          .on("postgres_changes", { event: "*", schema: "public", table: "system_notifications" }, () => {
+            if (active) void load();
+          })
+          .subscribe((status, err) => {
+            if (err || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+              console.error("[Kuvika Realtime] Estado do canal de notificações:", status, err);
+            }
+          });
+      } catch (err) {
+        console.error("[Kuvika Realtime] Não foi possível iniciar notificações em tempo real:", err);
+      }
+    };
+
+    void initializeRealtime();
+    return () => {
+      active = false;
+      if (channel) {
+        void supabase.removeChannel(channel).catch((err) => {
+          console.error("[Kuvika Realtime] Falha ao remover canal de notificações:", err);
+        });
+      }
+    };
   }, []);
   const markRead = async (id: string) => {
     const { data: auth } = await supabase.auth.getUser();
@@ -321,15 +358,48 @@ function SupportButton({ portal, user, companyId }: { portal: PortalRole; user: 
   const [busy, setBusy] = useState(false);
   const [tickets, setTickets] = useState<any[]>([]);
   const loadTickets = async () => {
-    const { data, error } = await supabase.from("support_tickets").select("id,subject,status,created_at,admin_response").eq("requester_user_id", user.id).order("created_at", { ascending: false }).limit(8);
-    if (!error) setTickets(data ?? []);
+    try {
+      const { data, error } = await supabase.from("support_tickets").select("id,subject,status,created_at,admin_response").eq("requester_user_id", user.id).order("created_at", { ascending: false }).limit(8);
+      if (error) throw error;
+      setTickets(data ?? []);
+    } catch (err) {
+      console.error("[Kuvika Realtime] Falha ao carregar pedidos de suporte:", err);
+    }
   };
   useEffect(() => {
-    void loadTickets();
-    const channel = supabase.channel("support-tickets-" + user.id)
-      .on("postgres_changes", { event: "*", schema: "public", table: "support_tickets", filter: "requester_user_id=eq." + user.id }, () => { void loadTickets(); })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    let active = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    const initializeRealtime = async () => {
+      try {
+        await loadTickets();
+        if (!active) return;
+
+        const topic = `support-tickets-${user.id}-${crypto.randomUUID()}`;
+        channel = supabase.channel(topic);
+        channel
+          .on("postgres_changes", { event: "*", schema: "public", table: "support_tickets", filter: "requester_user_id=eq." + user.id }, () => {
+            if (active) void loadTickets();
+          })
+          .subscribe((status, err) => {
+            if (err || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+              console.error("[Kuvika Realtime] Estado do canal de suporte:", status, err);
+            }
+          });
+      } catch (err) {
+        console.error("[Kuvika Realtime] Não foi possível iniciar atualizações do suporte:", err);
+      }
+    };
+
+    void initializeRealtime();
+    return () => {
+      active = false;
+      if (channel) {
+        void supabase.removeChannel(channel).catch((err) => {
+          console.error("[Kuvika Realtime] Falha ao remover canal de suporte:", err);
+        });
+      }
+    };
   }, [user.id]);
   const submit = async () => {
     if (subject.trim().length < 4 || message.trim().length < 10) {
