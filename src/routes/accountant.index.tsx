@@ -279,16 +279,14 @@ function AccountantPortal() {
     if (!requestText.trim()) return toast.error("Escreva a mensagem de solicitação.");
     if (!/^\+?[0-9\s().-]{9,24}$/.test(requestPhone.trim())) return toast.error("Indique o número WhatsApp do cliente com indicativo internacional.");
     setSaving(true);
-    let requestId: string | null = null;
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("A sessão expirou. Entre novamente.");
       const { data: request, error } = await supabase.from("solicitacoes_contabilista").insert({
         company_id: tx.company_id, contabilista_id: userId, bank_transaction_id: tx.id,
         mensagem: requestText.trim(), status: "pendente", canal_solicitacao: "whatsapp"
       }).select("id").single();
       if (error) throw error;
-      requestId = request.id;
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) throw new Error("A sessão expirou. Entre novamente.");
       const response = await fetch(`${API_BASE_URL}/api/accountant/whatsapp/${encodeURIComponent(tx.company_id)}/message`, {
         method: "POST",
         headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
@@ -301,18 +299,11 @@ function AccountantPortal() {
       const result = await response.json().catch(() => ({})) as { error?: string };
       if (!response.ok) {
         const reason = result.error ?? `Falha no motor WhatsApp (HTTP ${response.status}).`;
-        await supabase.from("solicitacoes_contabilista").update({ canal_solicitacao: "painel", resposta: reason }).eq("id", request.id);
-        throw new Error(reason + " O pedido ficou guardado no painel da empresa.");
+        throw new Error(reason + " O pedido ficou registado e a falha será apresentada no histórico.");
       }
       toast.success("Pedido de factura e NIF enviado por WhatsApp e registado no histórico.");
       await load();
     } catch (e) {
-      if (requestId) {
-        await supabase.from("solicitacoes_contabilista").update({
-          canal_solicitacao: "painel",
-          resposta: e instanceof Error ? e.message : "Falha ao enviar WhatsApp."
-        }).eq("id", requestId).is("enviado_em", null);
-      }
       toast.error(e instanceof Error ? e.message : "Falha ao enviar solicitação.");
     } finally { setSaving(false); }
   }
