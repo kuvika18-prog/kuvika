@@ -120,7 +120,8 @@ begin
     raise exception 'Comprovativo arquivado no fecho fiscal %: alteração ou eliminação bloqueada.', old.closing_id
       using errcode = '55000';
   end if;
-  return case when tg_op = 'DELETE' then old else new end;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
 end;
 $$;
 
@@ -153,7 +154,7 @@ $$;
 
 drop trigger if exists trg_mark_extemporaneous_receipt on public.receipts;
 create trigger trg_mark_extemporaneous_receipt
-before insert or update of status, verified_at on public.receipts
+before insert or update of status, verified_at, transaction_at, company_id on public.receipts
 for each row execute function private.mark_extemporaneous_receipt();
 
 create or replace function public.link_accountant_by_code(p_company_id uuid, p_accountant_code text, p_reason text default null)
