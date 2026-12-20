@@ -68,30 +68,47 @@ function mapCompany(row: CompanyRow): Company {
 
 async function loadUserContext(authUser: { id: string }): Promise<User> {
   const { data: profile, error: profileError } = await supabase
-    .from("profiles").select("*").eq("id", authUser.id).single();
-  if (profileError) throw profileError;
+    .from("profiles")
+    .select("id,full_name,email,phone,role,professional_name,office,referral_code,is_active")
+    .eq("id", authUser.id)
+    .maybeSingle();
+  if (profileError) {
+    throw new Error(`Não foi possível consultar o perfil no Supabase (${profileError.code ?? "sem código"}): ${profileError.message}`);
+  }
+  if (!profile) {
+    throw new Error("A autenticação foi concluída, mas o perfil Kuvika ainda não existe. O trigger de criação pode não ter sido executado. Execute a migração de recuperação e tente novamente.");
+  }
 
   const profileRow = profile as ProfileRow & { is_active?: boolean };
   if (profileRow.is_active === false) throw new Error("Esta conta está desativada. Contacte o suporte Kuvika.");
   const user = mapProfile(profileRow);
-  const { data: memberships, error: membershipError } = await supabase
-    .from("company_members")
-    .select("role, companies!company_members_company_id_fkey(*)")
-    .eq("user_id", authUser.id)
-    .eq("link_status", "ativo");
-  if (membershipError) throw membershipError;
+  const role = profileRow.role;
 
-  const companyRow = (memberships ?? [])
-    .map((membership: any) => membership.companies as CompanyRow | null)
-    .find((company: CompanyRow | null) => Boolean(company));
+  // A sessão deve ser estabelecida a partir do perfil. Não consultar
+  // company_members durante o bootstrap: contabilistas podem não ter empresas
+  // vinculadas e uma falha de RLS nessa tabela não pode transformar um login
+  // válido num erro de autenticação.
+  let companyRow: CompanyRow | null = null;
+  if (role === "empresa") {
+    const { data, error } = await supabase
+      .from("companies")
+      .select("id,trade_name,nif,email,phone,province,municipality,address,sector")
+      .eq("owner_user_id", authUser.id)
+      .maybeSingle();
+    if (error) throw error;
+    companyRow = data as CompanyRow | null;
+  }
 
+  // These are convenience data used by the company shell only. They must not
+  // block authentication when an older Supabase project has not yet received
+  // one of the corresponding RLS policies.
   const [whatsappResult, bankAccountsResult, settingsResult] = companyRow
     ? await Promise.all([
         supabase.from("whatsapp_connections").select("company_id,phone_number,status,last_connected_at,messages_received,receipts_processed").eq("company_id", companyRow.id).maybeSingle(),
         supabase.from("bank_accounts").select("*").eq("company_id", companyRow.id).order("created_at"),
         supabase.from("company_settings").select("whatsapp_templates").eq("company_id", companyRow.id).maybeSingle(),
       ])
-    : [{ data: null }, { data: [] }, { data: null }];
+    : [{ data: null, error: null }, { data: [], error: null }, { data: null, error: null }];
   const connection = whatsappResult.data as any;
   const bankAccounts: BankAccount[] = (bankAccountsResult.data ?? []).map((row: any) => ({
     id: row.id, bank: row.bank_code as BankCode, holder: row.holder_name,
@@ -120,7 +137,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
       status: "desconectado", phoneNumber: "", lastConnectedAt: null,
       messagesReceived: 0, receiptsProcessed: 0,
     },
-    session: { userId: user.id, activeRole: user.roles[0] },
+    session: { userId: user.id, activeRole: role },
     hydrated: true,
   });
   return user;

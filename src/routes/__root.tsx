@@ -39,23 +39,84 @@ function NotFoundComponent() {
   );
 }
 
+function readDiagnostic(error: unknown) {
+  const value = error && typeof error === "object"
+    ? error as { name?: unknown; message?: unknown; code?: unknown; status?: unknown; statusCode?: unknown; cause?: unknown; details?: unknown; hint?: unknown }
+    : {};
+  const clean = (input: unknown): string | undefined => {
+    if (typeof input !== "string" || !input.trim()) return undefined;
+    return input
+      .replace(/(access_token|refresh_token|password|authorization)\s*[:=]\s*[^&\s]+/gi, "$1=[ocultado]")
+      .replace(/Bearer\s+[A-Za-z0-9._~-]+/gi, "Bearer [ocultado]")
+      .slice(0, 700);
+  };
+  const cause = value.cause && typeof value.cause === "object"
+    ? (value.cause as { message?: unknown }).message
+    : value.cause;
+  const code = clean(value.code);
+  const status = typeof value.status === "number" ? value.status
+    : typeof value.statusCode === "number" ? value.statusCode : undefined;
+  return {
+    name: clean(value.name) ?? (error instanceof Error ? error.name : "Erro desconhecido"),
+    message: clean(value.message) ?? (typeof error === "string" ? clean(error) : undefined) ?? "A aplicação não forneceu uma mensagem técnica.",
+    code,
+    status,
+    cause: clean(cause),
+    details: clean(value.details),
+    hint: clean(value.hint),
+  };
+}
+
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
-  console.error(error);
+  console.error("[KUVIKA_PAGE_ERROR]", error);
   const router = useRouter();
+  const diagnostic = readDiagnostic(error);
+  const incidentId = `KUV-${Date.now().toString(36).toUpperCase()}`;
+  const route = typeof window !== "undefined" ? window.location.pathname : "rota indisponível";
+
   useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
+    reportLovableError(error, {
+      boundary: "tanstack_root_error_component",
+      incident_id: incidentId,
+      route,
+      error_name: diagnostic.name,
+      error_code: diagnostic.code,
+      error_status: diagnostic.status,
+    });
+  }, [error, incidentId, route, diagnostic.name, diagnostic.code, diagnostic.status]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
+      <div className="w-full max-w-xl rounded-xl border border-border bg-card p-6 text-left shadow-sm">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           Não foi possível carregar esta página
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Ocorreu um erro inesperado. Tente novamente ou volte ao início.
+          A aplicação encontrou uma falha ao abrir esta rota. Consulte o diagnóstico abaixo
+          para identificar se o problema está na autenticação, nas permissões ou no carregamento do painel.
         </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
+
+        <section className="mt-5 space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-4" aria-live="polite">
+          <h2 className="text-sm font-semibold text-foreground">Diagnóstico técnico</h2>
+          <p className="break-words text-sm text-foreground">{diagnostic.message}</p>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <dt>Tipo</dt><dd className="break-all">{diagnostic.name}</dd>
+            <dt>Rota</dt><dd className="break-all">{route}</dd>
+            {diagnostic.code && <><dt>Código</dt><dd className="break-all">{diagnostic.code}</dd></>}
+            {diagnostic.status !== undefined && <><dt>HTTP</dt><dd>{diagnostic.status}</dd></>}
+            {diagnostic.cause && <><dt>Causa</dt><dd className="break-words">{diagnostic.cause}</dd></>}
+            {diagnostic.details && <><dt>Detalhes</dt><dd className="break-words">{diagnostic.details}</dd></>}
+            {diagnostic.hint && <><dt>Sugestão</dt><dd className="break-words">{diagnostic.hint}</dd></>}
+            <dt>Referência</dt><dd className="font-mono">{incidentId}</dd>
+          </dl>
+        </section>
+
+        <p className="mt-3 text-xs text-muted-foreground">
+          Nenhuma palavra-passe ou token de sessão é apresentado. Se precisar de suporte,
+          envie a referência e o diagnóstico técnico acima.
+        </p>
+
+        <div className="mt-6 flex flex-wrap gap-2">
           <button
             onClick={() => {
               router.invalidate();
@@ -140,7 +201,7 @@ function RootComponent() {
   // Preferências visuais locais; autenticação real restaurada pelo Supabase.
   useEffect(() => {
     appStore.hydrate();
-    void authService.restoreSession().catch((error) => console.error('Falha ao restaurar sessão Supabase:', error));
+    void authService.restoreSession().catch((error) => console.error("Falha ao restaurar sessão Supabase:", error));
   }, []);
 
   return (

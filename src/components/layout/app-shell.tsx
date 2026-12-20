@@ -108,7 +108,19 @@ export function AppShell({ portal }: { portal: PortalRole }) {
           <NotificationBanner />
           {portal === "empresa" && <BalcaoBar />}
           <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-6 px-4 py-6 md:px-8">
-            <Outlet />
+            {portal === "empresa" && (!company || company.tradeName === "Empresa por configurar" || company.nif === "PENDENTE") ? (
+              <section className="mx-auto mt-8 max-w-2xl rounded-xl border border-border bg-card p-6 shadow-sm" role="status">
+                <h1 className="text-xl font-semibold text-foreground">Vamos configurar a sua empresa</h1>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  A sua sessão está autenticada, mas ainda não encontramos uma empresa associada a esta conta.
+                  Os seus dados de acesso continuam válidos; falta concluir ou recuperar o registo empresarial.
+                </p>
+                <div className="mt-4 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
+                  Se já concluiu o registo, contacte o suporte e indique o e-mail da conta. Não crie outra conta para contornar esta situação.
+                </div>
+                <Button asChild className="mt-5"><Link to="/app/settings">Abrir configuração da empresa</Link></Button>
+              </section>
+            ) : <Outlet />}
           </main>
         </SidebarInset>
       </div>
