@@ -104,7 +104,7 @@ function RegisterPage() {
       });
       if (appStore.getState().session) {
         toast.success("Conta criada e sessão iniciada.");
-        void navigate({ to: v.role === "empresa" ? "/app/dashboard" : "/accountant/companies" });
+        void navigate({ to: v.role === "empresa" ? "/app/dashboard" : "/accountant" });
       } else {
         toast.success("Conta criada. Confirme o seu email antes de iniciar sessão.");
         void navigate({ to: "/login" });
