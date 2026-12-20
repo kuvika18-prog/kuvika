@@ -156,7 +156,8 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">
               {items.map((item) => {
-                const active = portal === "contabilista" ? accountantSection === item.section : pathname.startsWith(item.to);
+                const section = "section" in item ? item.section : undefined;
+                const active = portal === "contabilista" ? accountantSection === section : pathname.startsWith(item.to);
                 return (
                   <SidebarMenuItem key={item.to}>
                     <SidebarMenuButton
@@ -165,7 +166,7 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
                       tooltip={item.label}
                       className="h-10 text-sidebar-foreground data-[active=true]:font-medium"
                     >
-                      <Link to={item.to} onClick={() => { if (portal === "contabilista" && item.section) window.dispatchEvent(new CustomEvent("kuvika:accountant-tab", { detail: item.section })); setOpenMobile(false); }}>
+                      <Link to={item.to} onClick={() => { if (portal === "contabilista" && section) window.dispatchEvent(new CustomEvent("kuvika:accountant-tab", { detail: section })); setOpenMobile(false); }}>
                         <item.icon className={cn(active && "text-sidebar-primary")} aria-hidden />
                         <span>{item.label}</span>
                       </Link>
