@@ -267,16 +267,6 @@ function AccountantPortal() {
     finally { setSaving(false); }
   }
 
-  const tabMeta: Record<Tab,{title:string;description:string}> = {
-    fiscal:{title:"Painel Fiscal & AGT",description:"Visão consolidada da situação fiscal e financeira da carteira."},
-    companies:{title:"Empresas & PGC",description:"Carteira de clientes, enquadramento fiscal e contas contabilísticas."},
-    reconciliation:{title:"Conciliação & Retenção",description:"Movimentos bancários, comprovativos e indicadores para revisão."},
-    requests:{title:"Pendências & Cobrança",description:"Acompanhamento de documentos em falta e diligências aos clientes."},
-    reports:{title:"Fecho & Relatórios",description:"Fecho mensal, arquivo fiscal e exportações para ERP."},
-    partner:{title:"Parceria & Comissões",description:"Indicações, comissões e actividade do programa de parceiros."},
-    settings:{title:"Configurações do contabilista",description:"Dados profissionais, identificação e preferências da conta."}
-  };
-
   const selectedFiscal = fiscalProfiles.find(x => x.company_id === selectedCompany?.id && x.ano_fiscal === new Date().getFullYear());
   useEffect(() => {
     if (selectedFiscal) { setRegime(selectedFiscal.regime_fiscal); setLimit(selectedFiscal.limite_faturacao_anual?.toString() ?? ""); }
@@ -553,13 +543,10 @@ function AccountantPortal() {
   return <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
     <main className="mx-auto max-w-[1600px] p-4 md:p-7">
       <div className="min-w-0 space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div><p className="text-xs font-semibold uppercase tracking-[.14em] text-emerald-700">Kuvika · Área profissional</p><h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">{tabMeta[tab].title}</h1><p className="mt-1 text-sm text-slate-500">{tabMeta[tab].description}</p></div>
-        <div className="flex items-center gap-2">
-          {tab !== "partner" && tab !== "settings" && <select disabled={!companies.length} value={selectedCompanyId || "all"} onChange={e=>setSelectedCompanyId(e.target.value)} className="max-w-[240px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><option value="all">Todas as empresas</option>{companies.map(c=><option key={c.id} value={c.id}>{c.trade_name}</option>)}</select>}
-          <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50"><RefreshCw className="size-4"/> Actualizar</button>
-        </div>
-      </header>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {tab !== "partner" && tab !== "settings" && <select disabled={!companies.length} value={selectedCompanyId || "all"} onChange={e=>setSelectedCompanyId(e.target.value)} className="max-w-[240px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><option value="all">Todas as empresas</option>{companies.map(c=><option key={c.id} value={c.id}>{c.trade_name}</option>)}</select>}
+        <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50"><RefreshCw className="size-4"/> Actualizar</button>
+      </div>
       {tab==="fiscal" && <section className="grid gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
         <div><p className="text-xs text-slate-500">Subscrição do contabilista</p><p className="mt-1 font-semibold">{subscription?.plan?.nome ?? "Oferta inicial Kuvika"}</p><p className="mt-1 text-xs text-slate-500">Estado: {({trial:"Período gratuito",active:"Ativa",past_due:"Pagamento pendente",expired:"Expirada",suspended:"Suspensa",cancelled:"Cancelada"} as Record<string,string>)[subscription?.status] ?? "A aguardar configuração"}</p></div>
         <div><p className="text-xs text-slate-500">Tempo restante</p><p className="mt-1 font-semibold">{expiryDate ? `${Math.max(0,Math.ceil((expiryDate.getTime()-Date.now())/86400000))} dias` : "Data não configurada"}</p><p className="mt-1 text-xs text-slate-500">{expiryDate ? `Até ${expiryDate.toLocaleDateString("pt-AO")}${graceDate ? ` · tolerância até ${graceDate.toLocaleDateString("pt-AO")}` : ""}` : "Consulte as condições da oferta"}</p></div>
