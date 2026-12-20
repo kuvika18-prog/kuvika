@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { authService } from "@/services";
+import { useAppStore } from "@/state/app-store";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
@@ -40,6 +41,7 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 
 function LoginPage() {
+  const hydrated = useAppStore((state) => state.hydrated);
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -51,6 +53,7 @@ function LoginPage() {
   const { errors, isSubmitting } = form.formState;
 
   const onSubmit = form.handleSubmit(async (values) => {
+    if (!hydrated) return;
     try {
       const user = await authService.login(values);
       toast.success(`Bem-vindo, ${user.fullName}`);
@@ -110,9 +113,9 @@ function LoginPage() {
           </p>
         )}
 
-        <Button type="submit" className="h-10 w-full" disabled={isSubmitting}>
-          {isSubmitting && <Loader2 className="size-4 animate-spin" aria-hidden />}
-          Entrar
+        <Button type="submit" className="h-10 w-full" disabled={isSubmitting || !hydrated}>
+          {(isSubmitting || !hydrated) && <Loader2 className="size-4 animate-spin" aria-hidden />}
+          {!hydrated ? "A preparar sessão…" : isSubmitting ? "A entrar…" : "Entrar"}
         </Button>
       </form>
 
