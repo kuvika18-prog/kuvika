@@ -4,6 +4,7 @@ import {
   Bell,
   ChevronsUpDown,
   LogOut,
+  LifeBuoy,
   User as UserIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -84,6 +85,7 @@ export function AppShell({ portal }: { portal: PortalRole }) {
   const hydrated = useAppStore((s) => s.hydrated);
   const session = useAppStore((s) => s.session);
   const user = useCurrentUser();
+  const company = useCurrentCompany();
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -102,7 +104,7 @@ export function AppShell({ portal }: { portal: PortalRole }) {
       <div className="flex min-h-screen w-full bg-background">
         <PortalSidebar portal={portal} user={user} />
         <SidebarInset className="min-w-0 bg-background">
-          <Topbar portal={portal} user={user} />
+          <Topbar portal={portal} user={user} companyId={company?.id ?? null} />
           <NotificationBanner />
           {portal === "empresa" && <BalcaoBar />}
           <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-6 px-4 py-6 md:px-8">
@@ -210,7 +212,7 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
   );
 }
 
-function Topbar({ portal, user }: { portal: PortalRole; user: User }) {
+function Topbar({ portal, user, companyId }: { portal: PortalRole; user: User; companyId: string | null }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [accountantSection, setAccountantSection] = useState("fiscal");
   useEffect(() => {
@@ -238,6 +240,7 @@ function Topbar({ portal, user }: { portal: PortalRole; user: User }) {
       </nav>
       <div className="flex shrink-0 items-center gap-2 md:gap-3">
         {portal === "empresa" && <BusinessActions />}
+        <SupportButton portal={portal} user={user} companyId={companyId} />
         <NotificationsButton />
         <UserMenu portal={portal} user={user} />
       </div>
@@ -311,6 +314,63 @@ function usePortalNotifications() {
   };
   return { items, readIds, markRead };
 }
+function SupportButton({ portal, user, companyId }: { portal: PortalRole; user: User; companyId: string | null }) {
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+  const [category, setCategory] = useState("geral");
+  const [busy, setBusy] = useState(false);
+  const [tickets, setTickets] = useState<any[]>([]);
+  const loadTickets = async () => {
+    const { data, error } = await supabase.from("support_tickets").select("id,subject,status,created_at,admin_response").eq("requester_user_id", user.id).order("created_at", { ascending: false }).limit(8);
+    if (!error) setTickets(data ?? []);
+  };
+  useEffect(() => {
+    void loadTickets();
+    const channel = supabase.channel("support-tickets-" + user.id)
+      .on("postgres_changes", { event: "*", schema: "public", table: "support_tickets", filter: "requester_user_id=eq." + user.id }, () => { void loadTickets(); })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [user.id]);
+  const submit = async () => {
+    if (subject.trim().length < 4 || message.trim().length < 10) {
+      toast.error("Indique um assunto e descreva o pedido com pelo menos 10 caracteres.");
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.from("support_tickets").insert({
+      requester_user_id: user.id,
+      company_id: portal === "empresa" ? companyId : null,
+      requester_role: portal,
+      subject: subject.trim(),
+      message: message.trim(),
+      category,
+      priority: "normal",
+    });
+    setBusy(false);
+    if (error) return toast.error("Não foi possível enviar o pedido: " + error.message);
+    setSubject(""); setMessage("");
+    toast.success("Pedido de suporte enviado.");
+    await loadTickets();
+  };
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="icon" className="size-9" aria-label="Abrir suporte"><LifeBuoy className="size-4" aria-hidden /></Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(92vw,390px)] p-4">
+        <div><p className="font-semibold">Central de suporte</p><p className="mt-1 text-xs text-muted-foreground">Envie uma reclamação, dúvida ou pedido de ajuda à equipa Kuvika.</p></div>
+        <div className="mt-3 space-y-2">
+          <input value={subject} onChange={(e)=>setSubject(e.target.value)} maxLength={180} placeholder="Assunto do pedido" className="h-10 w-full rounded-md border bg-background px-3 text-sm"/>
+          <select value={category} onChange={(e)=>setCategory(e.target.value)} className="h-10 w-full rounded-md border bg-background px-3 text-sm"><option value="geral">Ajuda geral</option><option value="conta">Conta e acesso</option><option value="faturacao">Planos e pagamentos</option><option value="comprovativos">Comprovativos</option><option value="whatsapp">WhatsApp / Kuvika Alerta</option><option value="reclamacao">Reclamação</option></select>
+          <textarea value={message} onChange={(e)=>setMessage(e.target.value)} maxLength={10000} rows={4} placeholder="Descreva o que aconteceu e como podemos ajudar…" className="w-full resize-y rounded-md border bg-background px-3 py-2 text-sm"/>
+          <Button className="w-full" disabled={busy} onClick={()=>void submit()}>{busy?"A enviar…":"Enviar pedido de suporte"}</Button>
+        </div>
+        <div className="mt-4 border-t pt-3"><p className="text-xs font-semibold text-muted-foreground">Os teus pedidos recentes</p><div className="mt-2 max-h-40 space-y-2 overflow-y-auto">{tickets.map((ticket)=><div key={ticket.id} className="rounded-md border p-2"><div className="flex items-center justify-between gap-2"><p className="truncate text-xs font-medium">{ticket.subject}</p><span className="shrink-0 text-[10px] text-muted-foreground">{ticket.status}</span></div>{ticket.admin_response&&<p className="mt-1 text-xs text-emerald-700">Resposta: {ticket.admin_response}</p>}</div>)}{!tickets.length&&<p className="text-xs text-muted-foreground">Ainda não enviaste pedidos.</p>}</div></div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function NotificationsButton() {
   const { items, readIds, markRead } = usePortalNotifications();
   const unread = items.filter((item) => !readIds.includes(item.id));
