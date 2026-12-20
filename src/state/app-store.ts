@@ -138,7 +138,8 @@ export const appStore = {
       reconciliationRun: false,
       statement: null,
       accountantCompanyId: "",
-      hydrated: true,
+      // A aplicação só fica pronta depois de restoreSession() confirmar o estado real do Supabase.
+      hydrated: false,
     };
     // Remove qualquer sessão ou registo fictício deixado por versões de demonstração.
     try { window.localStorage.removeItem("kuvika.demo.v1"); } catch { /* storage opcional */ }
