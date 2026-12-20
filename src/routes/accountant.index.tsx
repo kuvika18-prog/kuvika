@@ -110,6 +110,11 @@ function AccountantPortal() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
+  const [bankAccounts, setBankAccounts] = useState<any[]>([]);
+  const [pgcMappings, setPgcMappings] = useState<any[]>([]);
+  const [mappingBankId, setMappingBankId] = useState("");
+  const [mappingCode, setMappingCode] = useState("");
+  const [mappingName, setMappingName] = useState("");
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [referrals, setReferrals] = useState<any[]>([]);
@@ -156,7 +161,7 @@ function AccountantPortal() {
         setFiscalProfiles([]); setReferrals([]); setCommissions([]);
         return;
       }
-      const [tx, rc, ru, an, rq, fp, rf, cm] = await Promise.all([
+      const [tx, rc, ru, an, rq, fp, rf, cm, ba, pg] = await Promise.all([
         supabase.from("bank_transactions").select("id,company_id,bank_code,transaction_at,sender_name,description,reference,amount,currency_code").in("company_id", companyIds).order("transaction_at", { ascending: false }).limit(1500),
         supabase.from("receipts").select("id,company_id,bank_code,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,originator_name,reference,fraud_score").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
         supabase.from("pgc_classification_rules").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id).order("priority"),
@@ -164,9 +169,11 @@ function AccountantPortal() {
         supabase.from("solicitacoes_contabilista").select("*").eq("contabilista_id", auth.user.id).order("created_at", { ascending: false }).limit(500),
         supabase.from("company_fiscal_profiles").select("*").eq("contabilista_id", auth.user.id).in("company_id", companyIds),
         supabase.from("accountant_referrals").select("id,referred_company_id,referral_code,status,commission_amount,currency_code,created_at,paid_at").eq("accountant_user_id", auth.user.id).order("created_at", { ascending: false }),
-        supabase.from("comissoes_contabilistas").select("*").eq("contabilista_id", auth.user.id).order("periodo", { ascending: false })
+        supabase.from("comissoes_contabilistas").select("*").eq("contabilista_id", auth.user.id).order("periodo", { ascending: false }),
+        supabase.from("bank_accounts").select("id,company_id,bank_code,holder_name,iban,is_active").in("company_id", companyIds).eq("is_active", true),
+        supabase.from("pgc_accounts").select("id,company_id,bank_account_id,account_code,account_name,is_active").eq("accountant_user_id", auth.user.id).in("company_id", companyIds)
       ]);
-      for (const result of [tx, rc, ru, an, rq, fp, rf, cm]) if (result.error) throw result.error;
+      for (const result of [tx, rc, ru, an, rq, fp, rf, cm, ba, pg]) if (result.error) throw result.error;
       setTransactions((tx.data ?? []) as Transaction[]);
       setReceipts((rc.data ?? []) as Receipt[]);
       setRules((ru.data ?? []) as Rule[]);
@@ -175,6 +182,8 @@ function AccountantPortal() {
       setFiscalProfiles(fp.data ?? []);
       setReferrals(rf.data ?? []);
       setCommissions(cm.data ?? []);
+      setBankAccounts(ba.data ?? []);
+      setPgcMappings(pg.data ?? []);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível carregar o Portal do Contabilista.");
     } finally { setLoading(false); }
@@ -255,6 +264,25 @@ function AccountantPortal() {
       setRuleKeyword(""); setRuleCode(""); setRuleName(""); setRuleTax("");
       toast.success("Regra PGC criada."); await load();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao criar regra."); }
+    finally { setSaving(false); }
+  }
+
+  async function savePgcMapping() {
+    if (!selectedCompany || !mappingBankId || !mappingCode.trim() || !mappingName.trim()) {
+      return toast.error("Seleccione a conta bancária e preencha o código e a designação PGC.");
+    }
+    setSaving(true);
+    try {
+      const existing = pgcMappings.find(x => x.bank_account_id === mappingBankId && x.company_id === selectedCompany.id);
+      const payload = { accountant_user_id: userId, company_id: selectedCompany.id, bank_account_id: mappingBankId, account_code: mappingCode.trim(), account_name: mappingName.trim(), is_active: true };
+      const result = existing
+        ? await supabase.from("pgc_accounts").update(payload).eq("id", existing.id)
+        : await supabase.from("pgc_accounts").insert(payload);
+      if (result.error) throw result.error;
+      setMappingBankId(""); setMappingCode(""); setMappingName("");
+      toast.success("Mapeamento PGC guardado.");
+      await load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao guardar mapeamento PGC."); }
     finally { setSaving(false); }
   }
 
@@ -442,6 +470,7 @@ function AccountantPortal() {
       {tab==="companies" && <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Carteira de empresas</h2><div className="mt-4 space-y-3">{companyConciliation.map(c=><button key={c.id} onClick={()=>setSelectedCompanyId(c.id)} className={`w-full rounded-lg border p-3 text-left ${selectedCompanyId===c.id?"border-emerald-400 bg-emerald-50/50":"border-slate-200"}`}><div className="flex justify-between gap-3"><span className="font-semibold">{c.trade_name}</span><span className="text-sm font-medium">{c.percentage}%</span></div><p className="mt-1 text-xs text-slate-500">NIF {c.nif} · {money(receipts.filter(r=>r.company_id===c.id && r.status==="aprovado").reduce((s,r)=>s+Number(r.amount??0),0))} auditados</p></button>)}</div>
         <div className="mt-5 border-t pt-5"><h3 className="font-semibold">Regime fiscal · {selectedCompany?.trade_name}</h3><div className="mt-3 grid gap-3 sm:grid-cols-2"><select value={regime} onChange={e=>setRegime(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="regime_geral">Regime Geral</option><option value="regime_simplificado">Regime Simplificado</option><option value="regime_exclusao">Regime de Exclusão</option></select><input type="number" min="0" placeholder="Limite anual (Kz), se aplicável" value={limit} onChange={e=>setLimit(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"/></div><div className="mt-3"><div className="mb-1 flex justify-between text-xs text-slate-500"><span>Faturação validada no ano</span><span>{limit ? Math.min(100,annualTotal/Number(limit)*100).toFixed(1)+"%" : "Limite não definido"}</span></div><div className="h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-emerald-500" style={{width:limit?Math.min(100,annualTotal/Number(limit)*100)+"%":"0%"}}/></div><p className="mt-1 text-xs text-slate-500">{money(annualTotal)} acumulados</p></div><button disabled={saving} onClick={()=>void saveFiscalProfile()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save className="size-4"/> Guardar regime</button></div></section>
+        <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Mapeamento bancário para PGC</h2><p className="mt-1 text-sm text-slate-500">Associe cada IBAN da empresa à respectiva conta do Plano Geral de Contabilidade.</p><div className="mt-4 grid gap-2 sm:grid-cols-2"><select value={mappingBankId} onChange={e=>setMappingBankId(e.target.value)} className="rounded-lg border px-3 py-2 text-sm"><option value="">Seleccionar IBAN / conta bancária</option>{bankAccounts.filter(b=>b.company_id===selectedCompanyId).map(b=><option key={b.id} value={b.id}>{b.bank_code} · {b.iban || b.holder_name}</option>)}</select><input value={mappingCode} onChange={e=>setMappingCode(e.target.value)} placeholder="Código PGC (ex.: 43.1.1)" className="rounded-lg border px-3 py-2 text-sm"/><input value={mappingName} onChange={e=>setMappingName(e.target.value)} placeholder="Designação (ex.: Banco BAI)" className="rounded-lg border px-3 py-2 text-sm"/></div><button disabled={saving || !mappingBankId} onClick={()=>void savePgcMapping()} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Guardar associação PGC</button><div className="mt-4 space-y-2">{pgcMappings.filter(x=>x.company_id===selectedCompanyId && x.is_active).map(x=><div key={x.id} className="rounded-lg bg-slate-50 p-3 text-sm"><b>{x.account_code} · {x.account_name}</b><p className="text-xs text-slate-500">{bankAccounts.find(b=>b.id===x.bank_account_id)?.iban || bankAccounts.find(b=>b.id===x.bank_account_id)?.bank_code || "Conta bancária"}</p></div>)}</div></section>
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Motor de regras PGC</h2><p className="mt-1 text-sm text-slate-500">As regras são aplicadas por prioridade ao ordenante e à descrição bancária.</p><div className="mt-4 grid gap-2 sm:grid-cols-2"><input value={ruleKeyword} onChange={e=>setRuleKeyword(e.target.value)} placeholder="Palavra-chave (ex.: Serviço)" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleCode} onChange={e=>setRuleCode(e.target.value)} placeholder="Conta PGC (ex.: 72.1)" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleName} onChange={e=>setRuleName(e.target.value)} placeholder="Designação da conta" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleTax} onChange={e=>setRuleTax(e.target.value)} placeholder="Tipo fiscal (opcional)" className="rounded-lg border px-3 py-2 text-sm"/></div><button disabled={saving} onClick={()=>void addRule()} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"><Plus className="size-4"/> Criar regra</button><div className="mt-5 space-y-2">{rules.filter(r=>r.company_id===selectedCompanyId).map(r=><div key={r.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 text-sm"><div><p className="font-semibold">{r.match_keyword} → {r.pgc_account_code}</p><p className="text-xs text-slate-500">{r.pgc_account_name}</p></div><span className={r.is_active?"text-emerald-600":"text-slate-400"}>{r.is_active?"Activa":"Inactiva"}</span></div>)}</div><button disabled={saving||!monthTransactions.length} onClick={()=>void applyRules()} className="mt-4 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50">Aplicar regras aos movimentos do mês</button></section>
       </div>}
       {tab==="reconciliation" && <div className="space-y-5"><section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Alertas matemáticos para revisão (não fiscais)</h2><p className="text-sm text-slate-500">Sinaliza padrões de valores compatíveis com 6,5%; uma transferência bancária isolada não prova prestação de serviços, base tributável nem retenção.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{retentionCandidates.length} candidato(s)</span></div><div className="mt-4 space-y-2">{retentionCandidates.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"><div><p className="font-semibold">{t.sender_name || t.description || "Movimento bancário"}</p><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)} · Líquido {money(t.amount)}</p><p className="text-xs text-amber-700">Bruto estimado {money(t.gross)} · Retenção estimada {money(t.retained)}</p></div><button disabled={saving} onClick={()=>void markRetention(t)} className="rounded-lg bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white">Marcar para revisão</button></div>)}{!retentionCandidates.length&&<p className="py-6 text-center text-sm text-slate-500">Nenhum candidato matemático encontrado no mês.</p>}</div></section>
