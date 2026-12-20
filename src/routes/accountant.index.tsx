@@ -181,7 +181,7 @@ function AccountantPortal() {
         { data: rf, error: referralError },
         { data: cm, error: commissionError }
       ] = await Promise.all([
-        supabase.from("profiles").select("id,full_name,email,office,professional_name,referral_code,payout_iban,phone,ocpca_number,avatar_url,role").eq("id", auth.user.id).single(),
+        supabase.from("profiles").select("id,full_name,email,office,professional_name,referral_code,payout_iban,phone,ocpca_number,avatar_url,role").eq("id", auth.user.id).maybeSingle(),
         supabase.from("company_members").select("company_id,companies(id,trade_name,nif,owner_user_id)").eq("user_id", auth.user.id).eq("role", "accountant").eq("link_status", "ativo"),
         supabase.from("accountant_clients").select("company_id,companies(id,trade_name,nif,owner_user_id)").eq("accountant_user_id", auth.user.id).eq("status", "active"),
         supabase.from("subscriptions").select("status,started_at,expires_at,grace_until,receipt_usage,trial_receipt_limit,manual_override,plan:planos(id,nome,code,audience,preco_mensal,max_managed_companies,max_users,checkout_url,features)").eq("subject_type", "accountant").eq("user_id", auth.user.id).maybeSingle(),
@@ -189,6 +189,7 @@ function AccountantPortal() {
         supabase.from("comissoes_contabilistas").select("*").eq("contabilista_id", auth.user.id).order("periodo", { ascending: false })
       ]);
       for (const error of [pError,mError,legacyError,subscriptionError,referralError,commissionError]) if (error) throw error;
+      if (!p) throw new Error("A autenticação foi concluída, mas o perfil do contabilista não existe na tabela profiles. Verifique o trigger on_auth_user_created e execute o backfill seguro.");
       if (p?.role !== "contabilista") throw new Error("Esta área está reservada a contas com o perfil contabilista.");
       setProfile(p);
       setSettingsForm({ full_name:p.full_name ?? "", professional_name:p.professional_name ?? "", office:p.office ?? "", phone:p.phone ?? "", ocpca_number:p.ocpca_number ?? "", payout_iban:p.payout_iban ?? "", avatar_url:p.avatar_url ?? "" });
