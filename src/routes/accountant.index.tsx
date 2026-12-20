@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import {
-  Activity, Building2, FileSpreadsheet, FileText,
+  Activity, Building2, CalendarClock, FileSpreadsheet, FileText,
   Landmark, Loader2, RefreshCw, Search, ShieldCheck, Wallet,
   AlertTriangle, Download, MessageCircle, Plus, Save
 } from "lucide-react";
@@ -181,6 +181,17 @@ function AccountantPortal() {
   }, [selectedCompanyId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Actualização em tempo real: apenas tabelas existentes no schema externo auditado.
+  useEffect(() => {
+    if (!userId || !companies.length) return;
+    const channel = supabase.channel("accountant-portal-" + userId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "receipts" }, () => { void load(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "bank_transactions" }, () => { void load(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "company_members", filter: "user_id=eq." + userId }, () => { void load(); })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [userId, companies.length, load]);
 
   useEffect(() => {
     const onSection = (event: Event) => {
@@ -385,20 +396,18 @@ function AccountantPortal() {
   if (loading) return <div className="min-h-[70vh] grid place-items-center text-slate-500"><Loader2 className="mr-2 inline size-5 animate-spin"/> A carregar o Portal do Contabilista…</div>;
 
   return <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-7">
-        <div><p className="text-xs font-medium uppercase tracking-wide text-emerald-600">Kuvika · Área profissional</p><h1 className="text-xl font-bold">Portal do Contabilista</h1><p className="text-xs text-slate-500">{profile?.office || profile?.professional_name || profile?.full_name || "Gabinete"} · {companies.length} empresa(s) vinculada(s)</p></div>
-        <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50"><RefreshCw className="size-4"/> Actualizar</button>
-      </div>
-    </header>
+    <div className="flex justify-end px-4 pt-3 md:px-7">
+      <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"><RefreshCw className="size-4"/> Actualizar dados</button>
+    </div>
     <main className="mx-auto max-w-[1600px] p-4 md:p-7">
       <div className="min-w-0 space-y-6">
       <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-3">
         <div><p className="text-xs text-slate-500">Subscrição do contabilista</p><p className="mt-1 font-semibold">{subscription?.plan?.nome ?? "Oferta inicial Kuvika"}</p><p className="mt-1 text-xs text-slate-500">Estado: {({trial:"Período gratuito",active:"Ativa",past_due:"Pagamento pendente",expired:"Expirada",suspended:"Suspensa",cancelled:"Cancelada"} as Record<string,string>)[subscription?.status] ?? "A aguardar configuração"}</p></div>
         <div><p className="text-xs text-slate-500">Tempo restante</p><p className="mt-1 font-semibold">{subscription?.expires_at ? `${Math.max(0,Math.ceil((new Date(subscription.expires_at).getTime()-Date.now())/86400000))} dias` : "Sem data definida"}</p><p className="mt-1 text-xs text-slate-500">{subscription?.expires_at ? `Até ${new Date(subscription.expires_at).toLocaleDateString("pt-AO")}` : "Consulte as condições da oferta"}</p></div>
         <div><p className="text-xs text-slate-500">Empresas geridas</p><p className="mt-1 font-semibold">{companies.length}{subscription?.plan?.max_managed_companies ? ` / ${subscription.plan.max_managed_companies}` : " / ilimitado"}</p><p className="mt-1 text-xs text-slate-500">A capacidade depende do plano ativo.</p></div>
+        <div className="sm:col-span-3 flex justify-end"><a href="/app/settings" className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">Gerir Plano / Upgrade</a></div>
       </section>
-      {!companies.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900"><AlertTriangle className="mb-2 size-5"/><h2 className="font-semibold">Nenhuma empresa vinculada</h2><p className="text-sm">A sua conta ainda não tem uma associação activa em company_members com o papel accountant. Peça à empresa que conclua o convite do contabilista.</p></section> : <>
+      {!companies.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900"><AlertTriangle className="mb-2 size-5"/><h2 className="font-semibold">Nenhuma empresa vinculada</h2><p className="text-sm">A sua conta ainda não tem uma associação activa em company_members com o papel accountant. Partilhe o seu código único com as empresas para iniciarem o vínculo.</p><div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-white/70 p-3"><div><p className="text-xs font-medium text-amber-800">Código único do contabilista</p><p className="text-xl font-bold tracking-wider">{profile?.referral_code || "Código ainda não atribuído"}</p></div>{profile?.referral_code && <button onClick={() => { void navigator.clipboard.writeText(profile.referral_code).then(() => toast.success("Código copiado."), () => toast.error("Não foi possível copiar o código.")); }} className="rounded-lg bg-[#111827] px-3 py-2 text-sm font-semibold text-white">Copiar código</button>}</div></section> : <>
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
         <label className="text-sm font-medium">Empresa activa</label>
         <select value={selectedCompanyId} onChange={e=>setSelectedCompanyId(e.target.value)} className="min-w-[240px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">{companies.map(c=><option key={c.id} value={c.id}>{c.trade_name} · {c.nif}</option>)}</select>
@@ -406,7 +415,7 @@ function AccountantPortal() {
       </div>
       {tab==="fiscal" && <div className="space-y-5">
         <div className="grid gap-4 md:grid-cols-2">{([{name:"Retenção provisória — Imposto Industrial (6,5%)",date:obligationDate("retencao"),note:"Art. 67.º: entrega pela entidade pagadora até ao último dia útil do mês seguinte"},{name:"Liquidação definitiva — Imposto Industrial",date:obligationDate(regime==="regime_simplificado"?"industrial_simplificado":"industrial_geral"),note:regime==="regime_simplificado"?"Regime Simplificado · último dia útil de Abril":"Regime Geral · último dia útil de Maio"}] as const).map(o=><section key={o.name} className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex items-center justify-between"><p className="text-sm font-semibold">{o.name}</p><CalendarClock className="size-5 text-emerald-600"/></div><p className="mt-3 text-3xl font-bold tabular-nums">{Math.max(0,countdown(o.date))}<span className="ml-1 text-sm font-medium text-slate-500">dias</span></p><p className="mt-1 text-xs text-slate-500">{o.note} · {dateLabel(o.date.toISOString())}</p></section>)}</div>
-        <div className="grid gap-4 md:grid-cols-3"><Metric title="Entradas validadas no mês" value={money(monthTotal)} icon={Wallet}/><Metric title="Fraudes sinalizadas" value={String(monthFraud)} icon={ShieldCheck}/><Metric title="Movimentos bancários" value={String(monthTransactions.length)} icon={Activity}/></div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Metric title="Total recebido no mês" value={money(monthTotal)} icon={Wallet}/><Metric title="Comprovativos validados" value={String(monthValidated.length)} icon={ShieldCheck}/><Metric title="Retenção potencial (referência 6,5%)" value={money(monthTotal * 0.065)} icon={Activity}/><Metric title="Pendências fiscais" value={String(monthReceipts.filter(r => r.status !== "aprovado" || !r.fiscal_nif || !r.fiscal_invoice_number).length)} icon={AlertTriangle}/></div>
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Conciliação da carteira</h2><div className="mt-4 space-y-4">{companyConciliation.map(c=><div key={c.id}><div className="mb-1 flex justify-between gap-3 text-sm"><span className="font-medium">{c.trade_name}</span><span className="tabular-nums">{c.percentage}% · {c.pending} pendência(s)</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{width:c.percentage+"%"}}/></div></div>)}</div></section>
         <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h2 className="font-semibold">Regras legais de retenção — validação obrigatória</h2><p className="mt-2">A taxa de 6,5% do artigo 67.º do Código do Imposto Industrial não se aplica automaticamente a qualquer transferência ou entrada bancária. Refere-se a prestações de serviços de sujeitos passivos de Imposto Industrial com sede, direcção efectiva ou estabelecimento estável em Angola. A entidade pagadora do serviço é responsável pela liquidação e entrega.</p><p className="mt-2">A base é o valor global do serviço, excluindo matérias-primas, peças ou materiais necessários devidamente documentados. Não estão abrangidos, entre outros, serviços educativos, médico-sanitários, transportes de passageiros, intermediação financeira/seguradora, hotelaria e telecomunicações, nem prestações cujo valor integral não ultrapasse 20.000 Kz. Existem regras especiais, incluindo autofacturação.</p><p className="mt-2">Para apurar, exigir factura/documento equivalente, NIF e enquadramento fiscal do fornecedor, descrição do serviço, valor e discriminação dos materiais, prova da retenção e mapa legal. O detector matemático abaixo é apenas um alerta para revisão e nunca calcula imposto devido.</p><p className="mt-3 font-semibold">Fontes legais consultadas:</p><ul className="mt-1 list-disc pl-5"><li><a className="underline" href="https://legislangola.ao/codigo-imposto-industrial/artigo/67" target="_blank" rel="noreferrer">Código do Imposto Industrial, artigo 67.º (Lei n.º 26/20)</a></li><li><a className="underline" href="https://portaldocontribuinte.minfin.gov.ao/impostos-e-taxas/imposto-industrial" target="_blank" rel="noreferrer">Portal do Contribuinte — Imposto Industrial (AGT)</a></li></ul></section><p className="text-xs text-slate-500">Os prazos exibidos são calculados pelo calendário civil e fins-de-semana; feriados, alterações legislativas, regimes especiais e instruções da AGT podem alterar a data aplicável. Confirmar no Portal do Contribuinte antes da submissão.</p>
       </div>}
