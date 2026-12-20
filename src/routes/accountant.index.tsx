@@ -234,6 +234,21 @@ function AccountantPortal() {
 
   useEffect(() => { void load(); }, [load]);
 
+  useEffect(() => {
+    if (!userId) return;
+    const channel = supabase.channel("accountant-company-links-" + userId)
+      .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients", filter: "accountant_user_id=eq." + userId }, () => {
+        void load();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "company_members", filter: "user_id=eq." + userId }, () => {
+        void load();
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [userId, load]);
+
+
+
   // Actualização em tempo real: apenas tabelas existentes no schema externo auditado.
   useEffect(() => {
     if (!userId || !companies.length) return;
