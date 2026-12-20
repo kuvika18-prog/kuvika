@@ -1,13 +1,14 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Activity, Building2, Calculator, CreditCard, FileSearch, Megaphone, RefreshCw, ShieldAlert, ShieldCheck, ScrollText } from "lucide-react";
+import { Activity, Building2, Calculator, CreditCard, FileSearch, LogOut, Megaphone, RefreshCw, ShieldAlert, ShieldCheck, ScrollText } from "lucide-react";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/lib/supabase";
 import { useAppStore } from "@/state/app-store";
+import { authService } from "@/services";
 
 type Tab = "overview" | "companies" | "whatsapp" | "accountants" | "fraud" | "plans" | "logs";
 type CompanyRow = { id: string; trade_name: string; nif: string; subscription_status: string; data_expiracao: string | null; plan_id: string | null };
@@ -63,6 +64,16 @@ function AdminPage() {
     else if (role !== "super_admin") void navigate({ to: role === "contabilista" ? "/accountant/companies" : "/app/dashboard", replace: true });
   }, [hydrated, role, navigate]);
 
+  async function leaveAdmin() {
+    try {
+      await authService.logout();
+      toast.success("Sessão administrativa terminada.");
+      await navigate({ to: "/", replace: true });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível terminar a sessão.");
+    }
+  }
+
   async function load() {
     setLoading(true);
     try {
@@ -77,7 +88,15 @@ function AdminPage() {
         supabase.from("subscriptions").select("id,subject_type,company_id,user_id,plan_id,status,expires_at,receipt_usage,manual_override,updated_at,planos(nome,code,audience)").order("updated_at", { ascending: false }),
         supabase.from("admin_audit_logs").select("id,actor_user_id,action,entity_type,entity_id,details,created_at").order("created_at", { ascending: false }).limit(100),
       ]);
-      for (const result of results) if (result.error) throw result.error;
+      const labels = [
+        "Empresas", "Planos", "Conexões WhatsApp", "Contabilistas",
+        "Blacklist de fraudes", "Pagamentos pendentes", "Comprovativos",
+        "Subscrições", "Auditoria administrativa",
+      ];
+      const failed = results
+        .map((result, index) => result.error ? `${labels[index]}: ${result.error.message}` : null)
+        .filter((message): message is string => Boolean(message));
+      if (failed.length) throw new Error(`Falha ao consultar dados administrativos — ${failed.join(" | ")}`);
       setCompanies((results[0].data ?? []) as CompanyRow[]);
       setPlans((results[1].data ?? []) as PlanRow[]);
       setSessions((results[2].data ?? []) as SessionRow[]);
@@ -201,7 +220,7 @@ function AdminPage() {
     <main className="lg:ml-64">
       <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-5 md:px-8">
         <div><p className="text-xs text-slate-500">Kuvika / Super Admin</p><h1 className="font-semibold">{tabs.find((t) => t.id === tab)?.label}</h1></div>
-        <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className={`mr-2 size-4 ${loading ? "animate-spin" : ""}`}/>Atualizar</Button>
+        <div className="flex items-center gap-2"><Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className={`mr-2 size-4 ${loading ? "animate-spin" : ""}`}/>Atualizar</Button><Button variant="outline" size="sm" onClick={() => void leaveAdmin()}><LogOut className="mr-2 size-4"/>Voltar ao site</Button></div>
       </header>
       <nav className="flex gap-1 overflow-x-auto border-b bg-white p-2 lg:hidden">{tabs.map((item) => <button key={item.id} onClick={() => setTab(item.id)} className={`whitespace-nowrap rounded-md px-3 py-2 text-xs ${tab === item.id ? "bg-slate-900 text-white" : "bg-slate-100"}`}>{item.label}</button>)}</nav>
       <div className="space-y-6 p-5 md:p-8">
