@@ -31,6 +31,8 @@ const plans = {
 } as const;
 
 function Index() {
+  const [audience, setAudience] = useState<"empresa" | "contabilista">("empresa");
+
   return <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
     <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 md:px-8"><BrandLogo size="md"/><nav className="flex items-center gap-3"><Link to="/login" className="text-sm font-medium text-slate-700 hover:text-slate-950">Entrar</Link><Button asChild size="sm"><Link to="/register">Criar conta</Link></Button></nav></header>
     <main>
