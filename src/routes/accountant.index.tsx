@@ -7,9 +7,7 @@ import {
   Handshake, Landmark, Loader2, RefreshCw, Search, ShieldCheck, Wallet,
   AlertTriangle, Download, MessageCircle, Plus, Save, CheckCircle2
 } from "lucide-react";
-import jsPDF from "jspdf";
-import * as XLSX from "xlsx";
-import JSZip from "jszip";
+import { strToU8, zipSync } from "fflate";
 
 type Tab = "fiscal" | "companies" | "reconciliation" | "requests" | "reports" | "partner";
 type Company = { id: string; trade_name: string; nif: string; owner_user_id: string };
@@ -63,6 +61,36 @@ function csvCell(value: unknown) {
   const text = String(value ?? "");
   return '"' + text.replaceAll('"', '""') + '"';
 }
+
+function xmlEscape(value: unknown) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;");
+}
+function excelColumn(index: number) {
+  let n = index + 1, out = "";
+  while (n > 0) { const r = (n - 1) % 26; out = String.fromCharCode(65 + r) + out; n = Math.floor((n - 1) / 26); }
+  return out;
+}
+function makeXlsx(rows: Record<string, unknown>[]) {
+  const headers = Object.keys(rows[0] ?? { Data: "", "Conta PGC": "", "Descrição/Ordenante": "", "Valor Bruto": "", "Retenção 6.5%": "", "Valor Líquido": "", "Nº Transação": "", Banco: "" });
+  const matrix = [headers, ...rows.map(row => headers.map(header => row[header]))];
+  const sheetRows = matrix.map((row, ri) => {
+    const cells = row.map((value, ci) => {
+      const ref = excelColumn(ci) + (ri + 1);
+      if (typeof value === "number" && Number.isFinite(value)) return '<c r="' + ref + '"><v>' + value + '</v></c>';
+      return '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEscape(value) + '</t></is></c>';
+    }).join("");
+    return '<row r="' + (ri + 1) + '">' + cells + '</row>';
+  }).join("");
+  const files: Record<string, Uint8Array> = {
+    "[Content_Types].xml": strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
+    "_rels/.rels": strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+    "xl/workbook.xml": strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Movimentos" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    "xl/_rels/workbook.xml.rels": strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
+    "xl/worksheets/sheet1.xml": strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + sheetRows + '</sheetData></worksheet>')
+  };
+  return zipSync(files, { level: 6 });
+}
+
 
 export const Route = createFileRoute("/accountant/")({
   beforeLoad: () => undefined,
@@ -272,11 +300,9 @@ function AccountantPortal() {
   });
 
   async function exportXlsx() {
-    const sheet = XLSX.utils.json_to_sheet(exportRows);
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, "Movimentos");
-    const data = XLSX.write(book, { bookType: "xlsx", type: "array" });
-    downloadBlob(new Blob([data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-erp-" + selectedMonth + ".xlsx");
+    const data = makeXlsx(exportRows as Record<string, unknown>[]);
+    const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
+    downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-erp-" + selectedMonth + ".xlsx");
   }
   function exportCsv() {
     const headers = Object.keys(exportRows[0] ?? { Data: "", "Conta PGC": "", "Descrição/Ordenante": "", "Valor Bruto": "", "Retenção 6.5%": "", "Valor Líquido": "", "Nº Transação": "", Banco: "" });
@@ -284,33 +310,19 @@ function AccountantPortal() {
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
   }
   function exportPdf() {
-    const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-    pdf.setFillColor(15, 23, 42); pdf.rect(0, 0, 297, 27, "F");
-    pdf.setTextColor(255,255,255); pdf.setFontSize(16); pdf.text("KUVIKA | RELATÓRIO EXECUTIVO", 14, 12);
-    pdf.setFontSize(9); pdf.text((profile?.office || profile?.professional_name || "Gabinete de Contabilidade") + " · " + (selectedCompany?.trade_name ?? ""), 14, 20);
-    pdf.setTextColor(15,23,42); pdf.setFontSize(10);
-    pdf.text("Período: " + selectedMonth, 14, 37);
-    pdf.text("Entradas validadas: " + money(monthTotal), 14, 46);
-    pdf.text("Fraudes bloqueadas/sinalizadas: " + monthFraud, 110, 46);
     const retained = annotations.filter(a => a.company_id === selectedCompany?.id && a.retencao_fonte && monthTransactions.some(t => t.id === a.bank_transaction_id)).reduce((sum,a) => sum + Number(a.retencao_valor ?? 0),0);
-    pdf.text("Retenções sinalizadas: " + money(retained), 210, 46);
     const bankTotals = new Map<string,number>();
     monthValidated.forEach(r => bankTotals.set(r.bank_code || "Não identificado", (bankTotals.get(r.bank_code || "Não identificado") || 0) + Number(r.amount ?? 0)));
-    let y = 58; pdf.setFontSize(9); pdf.text("Resumo por banco", 14, y); y += 6;
-    bankTotals.forEach((value, bank) => { pdf.text(bank + ": " + money(value), 18, y); y += 5; });
-    y += 5; pdf.text("Movimentos bancários do período", 14, y); y += 7;
-    pdf.setFontSize(7);
-    pdf.text("Data | Banco | Ordenante/Descrição | Valor | Referência", 14, y); y += 5;
-    monthTransactions.slice(0, 32).forEach(t => {
-      if (y > 190) { pdf.addPage(); y = 18; }
-      const line = [dateLabel(t.transaction_at), t.bank_code, (t.sender_name || t.description || "—").slice(0,38), money(t.amount), (t.reference || t.id).slice(0,22)].join(" | ");
-      pdf.text(line, 14, y); y += 5;
-    });
-    pdf.save("kuvika-relatorio-" + selectedMonth + ".pdf");
+    const rows = monthTransactions.map(t => '<tr><td>' + xmlEscape(dateLabel(t.transaction_at)) + '</td><td>' + xmlEscape(t.bank_code) + '</td><td>' + xmlEscape(t.sender_name || t.description || "—") + '</td><td>' + xmlEscape(money(t.amount)) + '</td><td>' + xmlEscape(t.reference || t.id) + '</td></tr>').join("");
+    const banks = [...bankTotals].map(([bank,value]) => '<li>' + xmlEscape(bank) + ': ' + xmlEscape(money(value)) + '</li>').join("");
+    const html = '<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Relatório Kuvika ' + xmlEscape(selectedMonth) + '</title><style>body{font:12px Arial,sans-serif;color:#0f172a;margin:28px}header{background:#0f172a;color:white;padding:18px;margin:-28px -28px 22px}h1{font-size:18px;margin:0 0 6px}.metrics{display:flex;gap:28px;margin:18px 0}.metric{padding:12px;background:#f1f5f9;border-radius:8px;flex:1}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border-bottom:1px solid #e2e8f0;padding:7px;text-align:left}th{background:#f8fafc}@media print{body{margin:12mm}header{print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body><header><h1>KUVIKA | RELATÓRIO EXECUTIVO</h1><div>' + xmlEscape(profile?.office || profile?.professional_name || "Gabinete de Contabilidade") + ' · ' + xmlEscape(selectedCompany?.trade_name ?? "") + '</div></header><p>Período: <b>' + xmlEscape(selectedMonth) + '</b></p><div class="metrics"><div class="metric">Entradas validadas<br><b>' + xmlEscape(money(monthTotal)) + '</b></div><div class="metric">Fraudes sinalizadas<br><b>' + monthFraud + '</b></div><div class="metric">Retenções sinalizadas<br><b>' + xmlEscape(money(retained)) + '</b></div></div><h2>Resumo por banco</h2><ul>' + banks + '</ul><h2>Movimentos bancários</h2><table><thead><tr><th>Data</th><th>Banco</th><th>Ordenante/Descrição</th><th>Valor</th><th>Referência</th></tr></thead><tbody>' + rows + '</tbody></table><script>window.onload=()=>window.print()</script></body></html>';
+    const popup = window.open("", "_blank", "noopener,noreferrer");
+    if (!popup) return toast.error("Permita pop-ups para gerar o relatório PDF através da impressão do navegador.");
+    popup.document.open(); popup.document.write(html); popup.document.close();
   }
   async function exportZip() {
-    const zip = new JSZip();
-    const docs = monthReceipts.filter(r => r.file_path && r.file_path.toLowerCase().includes(".pdf"));
+    const zipFiles: Record<string, Uint8Array> = {};
+    const docs = monthReceipts.filter(r => r.file_path && r.file_path.toLowerCase().endsWith(".pdf"));
     if (!docs.length) return toast.error("Não existem PDFs originais identificados neste mês.");
     setSaving(true);
     try {
@@ -320,10 +332,12 @@ function AccountantPortal() {
         const date = (receipt.transaction_at ?? receipt.received_at).slice(0,10);
         const amount = Number(receipt.amount ?? 0).toFixed(2).replace(".", "-");
         const name = (receipt.originator_name || "ORDENANTE").replace(/[^\p{L}\p{N}-]+/gu, "_").slice(0,40);
-        zip.file(date + "_" + amount + "-Kz_" + name + ".pdf", data);
+        zipFiles[date + "_" + amount + "-Kz_" + name + ".pdf"] = new Uint8Array(await data.arrayBuffer());
       }
-      const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
-      downloadBlob(blob, "kuvika-pacote-fiscal-" + selectedMonth + ".zip");
+      if (!Object.keys(zipFiles).length) throw new Error("Os PDFs existem, mas nenhum documento pôde ser descarregado com as permissões actuais.");
+      const zipped = zipSync(zipFiles, { level: 6 });
+      const buffer = zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer;
+      downloadBlob(new Blob([buffer], { type: "application/zip" }), "kuvika-pacote-fiscal-" + selectedMonth + ".zip");
       toast.success("Pacote fiscal gerado no navegador.");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao criar ZIP."); }
     finally { setSaving(false); }
