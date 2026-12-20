@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import {
-  Activity, Building2, CalendarClock, Calculator, FileSpreadsheet, FileText,
+  Activity, Building2, CalendarClock, FileSpreadsheet, FileText,
   Handshake, Landmark, Loader2, RefreshCw, Search, ShieldCheck, Wallet,
-  AlertTriangle, Download, MessageCircle, Plus, Save, CheckCircle2
+  AlertTriangle, Download, MessageCircle, Plus, Save
 } from "lucide-react";
 import { strToU8, zipSync } from "fflate";
 
@@ -27,8 +27,6 @@ type Annotation = { id: string; company_id: string; bank_transaction_id: string 
 
 const money = (value: number | null | undefined) => new Intl.NumberFormat("pt-AO", { maximumFractionDigits: 2 }).format(Number(value || 0)) + " Kz";
 const dateLabel = (value: string | null | undefined) => value ? new Date(value).toLocaleDateString("pt-AO") : "—";
-const startOfMonth = (year: number, month: number) => new Date(year, month, 1);
-const endOfMonth = (year: number, month: number) => new Date(year, month + 1, 0, 23, 59, 59);
 function lastBusinessDay(year: number, month: number) {
   const date = new Date(year, month + 1, 0);
   while (date.getDay() === 0 || date.getDay() === 6) date.setDate(date.getDate() - 1);
@@ -316,7 +314,7 @@ function AccountantPortal() {
     const rows = monthTransactions.map(t => '<tr><td>' + xmlEscape(dateLabel(t.transaction_at)) + '</td><td>' + xmlEscape(t.bank_code) + '</td><td>' + xmlEscape(t.sender_name || t.description || "—") + '</td><td>' + xmlEscape(money(t.amount)) + '</td><td>' + xmlEscape(t.reference || t.id) + '</td></tr>').join("");
     const banks = [...bankTotals].map(([bank,value]) => '<li>' + xmlEscape(bank) + ': ' + xmlEscape(money(value)) + '</li>').join("");
     const html = '<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Relatório Kuvika ' + xmlEscape(selectedMonth) + '</title><style>body{font:12px Arial,sans-serif;color:#0f172a;margin:28px}header{background:#0f172a;color:white;padding:18px;margin:-28px -28px 22px}h1{font-size:18px;margin:0 0 6px}.metrics{display:flex;gap:28px;margin:18px 0}.metric{padding:12px;background:#f1f5f9;border-radius:8px;flex:1}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border-bottom:1px solid #e2e8f0;padding:7px;text-align:left}th{background:#f8fafc}@media print{body{margin:12mm}header{print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body><header><h1>KUVIKA | RELATÓRIO EXECUTIVO</h1><div>' + xmlEscape(profile?.office || profile?.professional_name || "Gabinete de Contabilidade") + ' · ' + xmlEscape(selectedCompany?.trade_name ?? "") + '</div></header><p>Período: <b>' + xmlEscape(selectedMonth) + '</b></p><div class="metrics"><div class="metric">Entradas validadas<br><b>' + xmlEscape(money(monthTotal)) + '</b></div><div class="metric">Fraudes sinalizadas<br><b>' + monthFraud + '</b></div><div class="metric">Retenções sinalizadas<br><b>' + xmlEscape(money(retained)) + '</b></div></div><h2>Resumo por banco</h2><ul>' + banks + '</ul><h2>Movimentos bancários</h2><table><thead><tr><th>Data</th><th>Banco</th><th>Ordenante/Descrição</th><th>Valor</th><th>Referência</th></tr></thead><tbody>' + rows + '</tbody></table><script>window.onload=()=>window.print()</script></body></html>';
-    const popup = window.open("", "_blank", "noopener,noreferrer");
+    const popup = window.open("", "_blank");
     if (!popup) return toast.error("Permita pop-ups para gerar o relatório PDF através da impressão do navegador.");
     popup.document.open(); popup.document.write(html); popup.document.close();
   }
