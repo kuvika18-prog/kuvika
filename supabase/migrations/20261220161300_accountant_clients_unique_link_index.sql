@@ -1,0 +1,2 @@
+create unique index if not exists accountant_clients_accountant_company_uidx
+on public.accountant_clients(accountant_user_id,company_id);

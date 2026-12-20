@@ -21,8 +21,8 @@ type Transaction = {
 type Receipt = {
   id: string; company_id: string; bank_code: string | null; amount: number | null;
   transaction_at: string | null; received_at: string; status: string; reconciliation_status: string;
-  file_path: string | null; file_name: string | null; originator_name: string | null;
-  reference: string | null; fraud_score: number | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null;
+  file_path: string | null; file_name: string | null; mime_type?: string | null; originator_name: string | null;
+  reference: string | null; fraud_score: number | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean;
 };
 type Rule = { id: string; company_id: string; match_keyword: string; pgc_account_code: string; pgc_account_name: string; tax_type: string | null; is_active: boolean; priority: number };
 type Annotation = { id: string; company_id: string; bank_transaction_id: string | null; receipt_id: string | null; pgc_account_code: string | null; pgc_account_name: string | null; retencao_fonte: boolean; retencao_taxa: number | null; retencao_valor: number | null; valor_bruto: number | null; valor_liquido: number | null; retencao_confirmada: boolean };
@@ -71,8 +71,8 @@ function excelColumn(index: number) {
   while (n > 0) { const r = (n - 1) % 26; out = String.fromCharCode(65 + r) + out; n = Math.floor((n - 1) / 26); }
   return out;
 }
-function makeXlsx(rows: Record<string, unknown>[]) {
-  const headers = Object.keys(rows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
+function makeXlsx(rows: Record<string, unknown>[], explicitHeaders?: string[]) {
+  const headers = explicitHeaders ?? Object.keys(rows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
   const matrix = [headers, ...rows.map(row => headers.map(header => row[header]))];
   const sheetRows = matrix.map((row, ri) => {
     const cells = row.map((value, ci) => {
@@ -131,8 +131,38 @@ function AccountantPortal() {
   const [receiptBankFilter, setReceiptBankFilter] = useState("all");
   const [requestText, setRequestText] = useState("Para concluirmos a conciliação deste movimento, solicitamos o envio da factura ou documento equivalente e do NIF do emitente. Obrigado.");
   const [requestPhone, setRequestPhone] = useState("");
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState("");
+  const [upgradePlanCode, setUpgradePlanCode] = useState("accountant_pro");
+  const [erpLayout, setErpLayout] = useState<"primavera" | "sage" | "phc" | "universal">("universal");
 
   const selectedCompany = selectedCompanyId === "all" ? undefined : companies.find(c => c.id === selectedCompanyId) ?? companies[0];
+  const planFeatures = (subscription?.plan?.features ?? {}) as Record<string, boolean>;
+  const expiryDate = subscription?.expires_at
+    ? new Date(subscription.expires_at)
+    : subscription?.status === "trial" && subscription?.started_at
+      ? new Date(new Date(subscription.started_at).getTime() + 30 * 86400000) : null;
+  const graceDate = subscription?.grace_until
+    ? new Date(subscription.grace_until)
+    : expiryDate ? new Date(expiryDate.getTime() + 3 * 86400000) : null;
+  const subscriptionExpired = !subscription || (!subscription.manual_override && ["suspended","cancelled"].includes(subscription.status))
+    || (!subscription?.manual_override && !!graceDate && Date.now() > graceDate.getTime())
+    || (!subscription?.manual_override && subscription.status === "active" && !!expiryDate && Date.now() > expiryDate.getTime() + 3 * 86400000);
+  const planLimit = subscription?.plan?.max_managed_companies ?? null;
+  const canUseFeature = (feature: string) => {
+    if (subscription?.manual_override) return true;
+    if (subscriptionExpired) return false;
+    if (feature === "csv_export") return !!(planFeatures.csv_export || planFeatures.primavera_export || planFeatures.sage_export || planFeatures.advanced_excel_export);
+    return !!planFeatures[feature];
+  };
+  const askUpgrade = (reason: string, planCode = "accountant_pro") => {
+    setUpgradeReason(reason); setUpgradePlanCode(planCode); setUpgradeOpen(true);
+  };
+  const featureAllowed = (feature: string, label: string) => {
+    if (subscriptionExpired) { askUpgrade("A subscrição expirou. Renove o plano para " + label + "."); return false; }
+    if (!canUseFeature(feature)) { askUpgrade(label + " não está incluído no plano " + (subscription?.plan?.nome ?? "actual") + "."); return false; }
+    return true;
+  };
   const activeCompanyIds = useMemo(() => new Set(companies.map(c => c.id)), [companies]);
 
   const load = useCallback(async () => {
@@ -141,48 +171,57 @@ function AccountantPortal() {
       const { data: auth, error: authError } = await supabase.auth.getUser();
       if (authError || !auth.user) throw new Error("Sessão não autenticada. Inicie sessão novamente.");
       setUserId(auth.user.id);
-      const [{ data: p, error: pError }, { data: memberships, error: mError }] = await Promise.all([
+      const [
+        { data: p, error: pError },
+        { data: memberships, error: mError },
+        { data: legacyLinks, error: legacyError },
+        { data: subscriptionRow, error: subscriptionError },
+        { data: rf, error: referralError },
+        { data: cm, error: commissionError }
+      ] = await Promise.all([
         supabase.from("profiles").select("id,full_name,email,office,professional_name,referral_code,payout_iban,role").eq("id", auth.user.id).single(),
-        supabase.from("company_members").select("company_id,companies(id,trade_name,nif,owner_user_id)").eq("user_id", auth.user.id).eq("role", "accountant").eq("link_status", "ativo")
+        supabase.from("company_members").select("company_id,companies(id,trade_name,nif,owner_user_id)").eq("user_id", auth.user.id).eq("role", "accountant").eq("link_status", "ativo"),
+        supabase.from("accountant_clients").select("company_id,companies(id,trade_name,nif,owner_user_id)").eq("accountant_user_id", auth.user.id).eq("status", "active"),
+        supabase.from("subscriptions").select("status,started_at,expires_at,grace_until,receipt_usage,trial_receipt_limit,manual_override,plan:planos(id,nome,code,audience,preco_mensal,max_managed_companies,max_users,checkout_url,features)").eq("subject_type", "accountant").eq("user_id", auth.user.id).maybeSingle(),
+        supabase.from("accountant_referrals").select("id,referred_company_id,referral_code,status,commission_amount,currency_code,created_at,paid_at").eq("accountant_user_id", auth.user.id).order("created_at", { ascending: false }),
+        supabase.from("comissoes_contabilistas").select("*").eq("contabilista_id", auth.user.id).order("periodo", { ascending: false })
       ]);
-      if (pError) throw pError;
-      if (mError) throw mError;
+      for (const error of [pError,mError,legacyError,subscriptionError,referralError,commissionError]) if (error) throw error;
       if (p?.role !== "contabilista") throw new Error("Esta área está reservada a contas com o perfil contabilista.");
       setProfile(p);
-      const { data: subscriptionRow, error: subscriptionError } = await supabase.from("subscriptions").select("status,expires_at,grace_until,receipt_usage,trial_receipt_limit,plan:planos(nome,max_managed_companies)").eq("subject_type", "accountant").eq("user_id", auth.user.id).maybeSingle();
-      if (subscriptionError) throw subscriptionError;
       setSubscription(subscriptionRow);
-      const linked = (memberships ?? []).map((m: any) => m.companies).filter(Boolean) as Company[];
-      setCompanies(linked);
-      const companyIds = linked.map(c => c.id);
-      const nextSelected = selectedCompanyId === "all" || companyIds.includes(selectedCompanyId) ? selectedCompanyId : (companyIds[0] ?? "");
+      setReferrals(rf ?? []);
+      setCommissions(cm ?? []);
+      const linked = [...(memberships ?? []), ...(legacyLinks ?? [])]
+        .map((m: any) => m.companies).filter(Boolean) as Company[];
+      const uniqueLinked = [...new Map(linked.map(company => [company.id, company])).values()];
+      setCompanies(uniqueLinked);
+      const companyIds = uniqueLinked.map(company => company.id);
+      const nextSelected = selectedCompanyId === "all" || companyIds.includes(selectedCompanyId)
+        ? selectedCompanyId : (companyIds[0] ?? "all");
       setSelectedCompanyId(nextSelected);
       if (!companyIds.length) {
         setTransactions([]); setReceipts([]); setRules([]); setAnnotations([]); setRequests([]);
-        setFiscalProfiles([]); setReferrals([]); setCommissions([]);
+        setFiscalProfiles([]); setBankAccounts([]); setPgcMappings([]);
         return;
       }
-      const [tx, rc, ru, an, rq, fp, rf, cm, ba, pg] = await Promise.all([
+      const [tx, rc, ru, an, rq, fp, ba, pg] = await Promise.all([
         supabase.from("bank_transactions").select("id,company_id,bank_code,transaction_at,sender_name,description,reference,amount,currency_code").in("company_id", companyIds).order("transaction_at", { ascending: false }).limit(1500),
-        supabase.from("receipts").select("id,company_id,bank_code,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,originator_name,reference,fraud_score").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
+        supabase.from("receipts").select("id,company_id,bank_code,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,mime_type,originator_name,reference,fraud_score,fiscal_nif,fiscal_invoice_number,is_archived,closing_id,is_extemporaneous,verified_at").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
         supabase.from("pgc_classification_rules").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id).order("priority"),
         supabase.from("contabilista_lancamentos").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id),
         supabase.from("solicitacoes_contabilista").select("*").eq("contabilista_id", auth.user.id).order("created_at", { ascending: false }).limit(500),
         supabase.from("company_fiscal_profiles").select("*").eq("contabilista_id", auth.user.id).in("company_id", companyIds),
-        supabase.from("accountant_referrals").select("id,referred_company_id,referral_code,status,commission_amount,currency_code,created_at,paid_at").eq("accountant_user_id", auth.user.id).order("created_at", { ascending: false }),
-        supabase.from("comissoes_contabilistas").select("*").eq("contabilista_id", auth.user.id).order("periodo", { ascending: false }),
         supabase.from("bank_accounts").select("id,company_id,bank_code,holder_name,iban,is_active").in("company_id", companyIds).eq("is_active", true),
         supabase.from("pgc_accounts").select("id,company_id,bank_account_id,account_code,account_name,is_active").eq("accountant_user_id", auth.user.id).in("company_id", companyIds)
       ]);
-      for (const result of [tx, rc, ru, an, rq, fp, rf, cm, ba, pg]) if (result.error) throw result.error;
+      for (const result of [tx, rc, ru, an, rq, fp, ba, pg]) if (result.error) throw result.error;
       setTransactions((tx.data ?? []) as Transaction[]);
       setReceipts((rc.data ?? []) as Receipt[]);
       setRules((ru.data ?? []) as Rule[]);
       setAnnotations((an.data ?? []) as Annotation[]);
       setRequests(rq.data ?? []);
       setFiscalProfiles(fp.data ?? []);
-      setReferrals(rf.data ?? []);
-      setCommissions(cm.data ?? []);
       setBankAccounts(ba.data ?? []);
       setPgcMappings(pg.data ?? []);
     } catch (error) {
@@ -197,6 +236,10 @@ function AccountantPortal() {
     if (!userId || !companies.length) return;
     const channel = supabase.channel("accountant-portal-" + userId)
       .on("postgres_changes", { event: "*", schema: "public", table: "receipts" }, () => { void load(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => { void load(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients" }, () => { void load(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "bank_transactions" }, () => { void load(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "subscriptions", filter: "user_id=eq." + userId }, () => { void load(); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
   }, [userId, companies.length, load]);
@@ -220,13 +263,13 @@ function AccountantPortal() {
   const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1);
   const monthTransactions = transactions.filter(t => (selectedCompanyId === "all" || t.company_id === selectedCompany?.id) && new Date(t.transaction_at) >= monthStart && new Date(t.transaction_at) < monthEnd);
   const monthReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && new Date(r.transaction_at ?? r.received_at) >= monthStart && new Date(r.transaction_at ?? r.received_at) < monthEnd);
-  const validatedReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && r.status === "aprovado");
-  const monthValidated = monthReceipts.filter(r => r.status === "aprovado");
+  const validatedReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && (r.status === "confirmado" || r.status === "aprovado"));
+  const monthValidated = monthReceipts.filter(r => r.status === "confirmado" || r.status === "aprovado");
   const monthTotal = monthValidated.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
   const monthFraud = monthReceipts.filter(r => r.status === "fraude" || Number(r.fraud_score ?? 0) >= 80).length;
   const annualTotal = validatedReceipts.filter(r => new Date(r.transaction_at ?? r.received_at).getFullYear() === new Date().getFullYear()).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
   const companyConciliation = companies.map(c => {
-    const cr = receipts.filter(r => r.company_id === c.id && r.status === "aprovado");
+    const cr = receipts.filter(r => r.company_id === c.id && (r.status === "confirmado" || r.status === "aprovado"));
     const pending = receipts.filter(r => r.company_id === c.id && (r.reconciliation_status === "por_conciliar" || r.status === "pendente"));
     const total = cr.length + pending.length;
     return { ...c, percentage: total ? Math.round(cr.length / total * 100) : 0, pending: pending.length };
@@ -323,6 +366,7 @@ function AccountantPortal() {
   }
 
   async function requestJustification(tx: Transaction) {
+    if (!featureAllowed("whatsapp_pending_alerts", "Solicitações de factura/NIF via WhatsApp")) return;
     if (!requestText.trim()) return toast.error("Escreva a mensagem de solicitação.");
     if (!/^\+?[0-9\s().-]{9,24}$/.test(requestPhone.trim())) return toast.error("Indique o número WhatsApp do cliente com indicativo internacional.");
     setSaving(true);
@@ -360,32 +404,49 @@ function AccountantPortal() {
     } finally { setSaving(false); }
   }
 
-  const exportRows = monthTransactions.map(t => {
+  const canonicalExportRows = monthTransactions.map(t => {
     const a = annotations.find(x => x.bank_transaction_id === t.id);
     const matchedReceipt = receipts.find(r => r.company_id === t.company_id && r.reference && r.reference === t.reference);
     return {
-      "Data Movimento": dateLabel(t.transaction_at),
-      "Descrição": t.description ?? "",
-      "Cliente/Ordenante": t.sender_name ?? matchedReceipt?.originator_name ?? "",
-      "NIF": companies.find(company => company.id === t.company_id)?.nif ?? "",
-      "Banco/Conta PGC": [t.bank_code, a?.pgc_account_code, a?.pgc_account_name].filter(Boolean).join(" · "),
-      "Valor Kz": Number(t.amount),
-      "Referência": t.reference ?? t.id,
-      "Status": matchedReceipt?.status ?? "Por conciliar"
+      date: dateLabel(t.transaction_at),
+      description: t.description ?? "",
+      customer: t.sender_name ?? matchedReceipt?.originator_name ?? "",
+      nif: matchedReceipt?.fiscal_nif ?? "",
+      account: [t.bank_code, a?.pgc_account_code, a?.pgc_account_name].filter(Boolean).join(" · "),
+      amount: Number(t.amount),
+      reference: t.reference ?? t.id,
+      status: matchedReceipt?.status ?? "Por conciliar",
     };
+  });
+  const erpColumns = {
+    universal: ["Data Movimento","Descrição","Cliente","NIF","Banco / Conta PGC","Valor (Kz)","Referência"],
+    primavera: ["Data Movimento","Descrição","Entidade","NIF","Conta","Valor","Referência"],
+    sage: ["Date","Details","Customer","Tax Number","Nominal Account","Net Amount","Reference"],
+    phc: ["Data","Documento","Nome","NIF","Conta PGC","Valor","Referência"],
+  } as const;
+  const exportHeaders = erpColumns[erpLayout];
+  const exportRows = canonicalExportRows.map(row => {
+    const values = [row.date,row.description,row.customer,row.nif,row.account,row.amount,row.reference];
+    return Object.fromEntries(exportHeaders.map((header,index) => [header,values[index]]));
   });
 
   async function exportXlsx() {
-    const data = makeXlsx(exportRows as Record<string, unknown>[]);
+    if (!companies.length) return toast.error("Vincule uma empresa antes de exportar movimentos.");
+    if (!featureAllowed("primavera_export", "Exportação Excel Primavera/Sage/PHC")) return;
+    const data = makeXlsx(exportRows as Record<string, unknown>[], [...exportHeaders]);
     const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
     downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-erp-" + selectedMonth + ".xlsx");
   }
   function exportCsv() {
-    const headers = Object.keys(exportRows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
+    if (!companies.length) return toast.error("Vincule uma empresa antes de exportar movimentos.");
+    if (!featureAllowed("csv_export", "Exportação CSV")) return;
+    const headers = [...exportHeaders];
     const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r\n");
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
   }
   function exportPdf() {
+    if (!companies.length) return toast.error("Vincule uma empresa antes de gerar relatórios.");
+    if (!featureAllowed("pdf_reports", "Relatório PDF")) return;
     const retained = annotations.filter(a => a.company_id === selectedCompany?.id && a.retencao_fonte && monthTransactions.some(t => t.id === a.bank_transaction_id)).reduce((sum,a) => sum + Number(a.retencao_valor ?? 0),0);
     const bankTotals = new Map<string,number>();
     monthValidated.forEach(r => bankTotals.set(r.bank_code || "Não identificado", (bankTotals.get(r.bank_code || "Não identificado") || 0) + Number(r.amount ?? 0)));
@@ -396,6 +457,12 @@ function AccountantPortal() {
     if (!popup) return toast.error("Permita pop-ups para gerar o relatório PDF através da impressão do navegador.");
     popup.document.open(); popup.document.write(html); popup.document.close();
   }
+  async function goToUpgrade() {
+    const { data, error } = await supabase.from("planos").select("checkout_url").eq("code", upgradePlanCode).eq("audience", "contabilista").maybeSingle();
+    if (error) toast.error("Não foi possível consultar o checkout. A abrir a gestão de subscrição.");
+    window.location.assign(data?.checkout_url || "/app/settings?section=subscription&plan=" + upgradePlanCode);
+  }
+
   async function closeMonth() {
     if (!selectedCompany) return toast.error("Seleccione uma empresa antes de fechar o mês.");
     const periodStart = `${selectedMonth}-01`;
@@ -421,9 +488,11 @@ function AccountantPortal() {
   }
 
   async function exportZip() {
+    if (!companies.length) return toast.error("Vincule uma empresa antes de gerar o pacote fiscal.");
+    if (!featureAllowed("fiscal_zip", "Pacote Fiscal ZIP")) return;
     const zipFiles: Record<string, Uint8Array> = {};
-    const docs = monthReceipts.filter(r => r.file_path && r.file_path.toLowerCase().endsWith(".pdf"));
-    if (!docs.length) return toast.error("Não existem PDFs originais identificados neste mês.");
+    const docs = monthReceipts.filter(r => !!r.file_path);
+    if (!docs.length) return toast.error("Não existem comprovativos originais identificados neste mês.");
     setSaving(true);
     try {
       for (const receipt of docs) {
@@ -433,7 +502,9 @@ function AccountantPortal() {
         const amount = Number(receipt.amount ?? 0).toFixed(2) + "Kz";
         const name = (receipt.originator_name || "CLIENTE").normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,40) || "CLIENTE";
         const reference = (receipt.reference || receipt.id.slice(0,8)).normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,32) || receipt.id.slice(0,8);
-        zipFiles[date + "_" + amount + "_" + name + "_" + reference + ".pdf"] = new Uint8Array(await data.arrayBuffer());
+        const mime = (receipt.mime_type || "").toLowerCase();
+        const extension = mime.includes("pdf") ? "pdf" : mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : (receipt.file_path!.split(".").pop() || "bin").replace(/[^a-z0-9]/gi, "").toLowerCase();
+        zipFiles[date + "_" + amount + "_" + name + "_" + reference + "." + extension] = new Uint8Array(await data.arrayBuffer());
       }
       if (!Object.keys(zipFiles).length) throw new Error("Os PDFs existem, mas nenhum documento pôde ser descarregado com as permissões actuais.");
       const zipped = zipSync(zipFiles, { level: 6 });
@@ -463,36 +534,36 @@ function AccountantPortal() {
       <div className="min-w-0 space-y-6">
       <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-3">
         <div><p className="text-xs text-slate-500">Subscrição do contabilista</p><p className="mt-1 font-semibold">{subscription?.plan?.nome ?? "Oferta inicial Kuvika"}</p><p className="mt-1 text-xs text-slate-500">Estado: {({trial:"Período gratuito",active:"Ativa",past_due:"Pagamento pendente",expired:"Expirada",suspended:"Suspensa",cancelled:"Cancelada"} as Record<string,string>)[subscription?.status] ?? "A aguardar configuração"}</p></div>
-        <div><p className="text-xs text-slate-500">Tempo restante</p><p className="mt-1 font-semibold">{subscription?.expires_at ? `${Math.max(0,Math.ceil((new Date(subscription.expires_at).getTime()-Date.now())/86400000))} dias` : "Sem data definida"}</p><p className="mt-1 text-xs text-slate-500">{subscription?.expires_at ? `Até ${new Date(subscription.expires_at).toLocaleDateString("pt-AO")}` : "Consulte as condições da oferta"}</p></div>
-        <div><p className="text-xs text-slate-500">Empresas geridas</p><p className="mt-1 font-semibold">{companies.length}{subscription?.plan?.max_managed_companies ? ` / ${subscription.plan.max_managed_companies}` : " / ilimitado"}</p><p className="mt-1 text-xs text-slate-500">A capacidade depende do plano ativo.</p></div>
-        <div className="sm:col-span-3 flex justify-end"><a href="/app/settings" className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">Gerir Plano / Upgrade</a></div>
+        <div><p className="text-xs text-slate-500">Tempo restante</p><p className="mt-1 font-semibold">{expiryDate ? `${Math.max(0,Math.ceil((expiryDate.getTime()-Date.now())/86400000))} dias` : "Data não configurada"}</p><p className="mt-1 text-xs text-slate-500">{expiryDate ? `Até ${expiryDate.toLocaleDateString("pt-AO")}${graceDate ? ` · tolerância até ${graceDate.toLocaleDateString("pt-AO")}` : ""}` : "Consulte as condições da oferta"}</p></div>
+        <div><p className="text-xs text-slate-500">Empresas geridas</p><p className="mt-1 font-semibold">{companies.length} / {planLimit ?? "ilimitado"}</p><p className="mt-1 text-xs text-slate-500">A capacidade depende do plano ativo.</p></div>
+        <div className="sm:col-span-3 flex justify-end"><button onClick={()=>askUpgrade("Consulte os planos e condições de renovação.", "accountant_pro")} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">Gerir Plano / Upgrade</button></div>
       </section>
-      {!companies.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900"><AlertTriangle className="mb-2 size-5"/><h2 className="font-semibold">Nenhuma empresa vinculada</h2><p className="text-sm">A sua conta ainda não tem uma associação activa em company_members com o papel accountant. Partilhe o seu código único com as empresas para iniciarem o vínculo.</p><div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-white/70 p-3"><div><p className="text-xs font-medium text-amber-800">Código único do contabilista</p><p className="text-xl font-bold tracking-wider">{profile?.referral_code || "Código ainda não atribuído"}</p></div>{profile?.referral_code && <button onClick={() => { void navigator.clipboard.writeText(profile.referral_code).then(() => toast.success("Código copiado."), () => toast.error("Não foi possível copiar o código.")); }} className="rounded-lg bg-[#111827] px-3 py-2 text-sm font-semibold text-white">Copiar código</button>}</div></section> : <>
+      {!companies.length && <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900"><AlertTriangle className="mb-2 size-5"/><h2 className="font-semibold">Nenhuma empresa vinculada</h2><p className="text-sm">A sua conta ainda não tem uma associação activa em company_members com o papel accountant. Partilhe o seu código único com as empresas para iniciarem o vínculo.</p><div className="mt-4 flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-white/70 p-3"><div><p className="text-xs font-medium text-amber-800">Código único do contabilista</p><p className="text-xl font-bold tracking-wider">{profile?.referral_code || "Código ainda não atribuído"}</p></div>{profile?.referral_code && <button onClick={() => { void navigator.clipboard.writeText(profile.referral_code).then(() => toast.success("Código copiado."), () => toast.error("Não foi possível copiar o código.")); }} className="rounded-lg bg-[#111827] px-3 py-2 text-sm font-semibold text-white">Copiar código</button>}</div></section>}
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
         <label className="text-sm font-medium">Empresa activa</label>
-        <select value={selectedCompanyId} onChange={e=>setSelectedCompanyId(e.target.value)} className="min-w-[240px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">{companies.map(c=><option key={c.id} value={c.id}>{c.trade_name} · {c.nif}</option>)}</select>
+        <select disabled={!companies.length} value={selectedCompanyId || "all"} onChange={e=>setSelectedCompanyId(e.target.value)} className="min-w-[240px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><option value="all">Todas as empresas</option>{companies.map(c=><option key={c.id} value={c.id}>{c.trade_name} · {c.nif}</option>)}</select>
         <span className="ml-auto text-xs text-slate-500">Dados lidos directamente do Supabase · AOA (Kz)</span>
       </div>
-      {tab==="fiscal" && <div className="space-y-5">
+      {tab==="fiscal" && <div className="space-y-5">{!companies.length && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">O Radar Fiscal está pronto. Assim que uma empresa concluir o vínculo, os comprovativos, alertas e totais aparecerão aqui.</div>}
         <div className="grid gap-4 md:grid-cols-2">{([{name:"Retenção provisória — Imposto Industrial (6,5%)",date:obligationDate("retencao"),note:"Art. 67.º: entrega pela entidade pagadora até ao último dia útil do mês seguinte"},{name:"Liquidação definitiva — Imposto Industrial",date:obligationDate(regime==="regime_simplificado"?"industrial_simplificado":"industrial_geral"),note:regime==="regime_simplificado"?"Regime Simplificado · último dia útil de Abril":"Regime Geral · último dia útil de Maio"}] as const).map(o=><section key={o.name} className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex items-center justify-between"><p className="text-sm font-semibold">{o.name}</p><CalendarClock className="size-5 text-emerald-600"/></div><p className="mt-3 text-3xl font-bold tabular-nums">{Math.max(0,countdown(o.date))}<span className="ml-1 text-sm font-medium text-slate-500">dias</span></p><p className="mt-1 text-xs text-slate-500">{o.note} · {dateLabel(o.date.toISOString())}</p></section>)}</div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Metric title="Total recebido no mês" value={money(monthTotal)} icon={Wallet}/><Metric title="Comprovativos validados" value={String(monthValidated.length)} icon={ShieldCheck}/><Metric title="Retenção potencial (referência 6,5%)" value={money(monthTotal * 0.065)} icon={Activity}/><Metric title="Pendências fiscais" value={String(monthReceipts.filter(r => r.status !== "aprovado" || !r.fiscal_nif || !r.fiscal_invoice_number).length)} icon={AlertTriangle}/></div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Metric title="Total recebido no mês" value={money(monthTotal)} icon={Wallet}/><Metric title="Comprovativos validados" value={String(monthValidated.length)} icon={ShieldCheck}/><Metric title="Retenção potencial (referência 6,5%)" value={money(monthTotal * 0.065)} icon={Activity}/><Metric title="Pendências fiscais" value={String(monthReceipts.filter(r => !(r.status === "confirmado" || r.status === "aprovado") || !r.fiscal_nif || !r.fiscal_invoice_number).length)} icon={AlertTriangle}/></div>
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Conciliação da carteira</h2><div className="mt-4 space-y-4">{companyConciliation.map(c=><div key={c.id}><div className="mb-1 flex justify-between gap-3 text-sm"><span className="font-medium">{c.trade_name}</span><span className="tabular-nums">{c.percentage}% · {c.pending} pendência(s)</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{width:c.percentage+"%"}}/></div></div>)}</div></section>
         <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h2 className="font-semibold">Regras legais de retenção — validação obrigatória</h2><p className="mt-2">A taxa de 6,5% do artigo 67.º do Código do Imposto Industrial não se aplica automaticamente a qualquer transferência ou entrada bancária. Refere-se a prestações de serviços de sujeitos passivos de Imposto Industrial com sede, direcção efectiva ou estabelecimento estável em Angola. A entidade pagadora do serviço é responsável pela liquidação e entrega.</p><p className="mt-2">A base é o valor global do serviço, excluindo matérias-primas, peças ou materiais necessários devidamente documentados. Não estão abrangidos, entre outros, serviços educativos, médico-sanitários, transportes de passageiros, intermediação financeira/seguradora, hotelaria e telecomunicações, nem prestações cujo valor integral não ultrapasse 20.000 Kz. Existem regras especiais, incluindo autofacturação.</p><p className="mt-2">Para apurar, exigir factura/documento equivalente, NIF e enquadramento fiscal do fornecedor, descrição do serviço, valor e discriminação dos materiais, prova da retenção e mapa legal. O detector matemático abaixo é apenas um alerta para revisão e nunca calcula imposto devido.</p><p className="mt-3 font-semibold">Fontes legais consultadas:</p><ul className="mt-1 list-disc pl-5"><li><a className="underline" href="https://legislangola.ao/codigo-imposto-industrial/artigo/67" target="_blank" rel="noreferrer">Código do Imposto Industrial, artigo 67.º (Lei n.º 26/20)</a></li><li><a className="underline" href="https://portaldocontribuinte.minfin.gov.ao/impostos-e-taxas/imposto-industrial" target="_blank" rel="noreferrer">Portal do Contribuinte — Imposto Industrial (AGT)</a></li></ul></section><p className="text-xs text-slate-500">Os prazos exibidos são calculados pelo calendário civil e fins-de-semana; feriados, alterações legislativas, regimes especiais e instruções da AGT podem alterar a data aplicável. Confirmar no Portal do Contribuinte antes da submissão.</p>
       </div>}
-      {tab==="companies" && <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
-        <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Carteira de empresas</h2><div className="mt-4 space-y-3">{companyConciliation.map(c=><button key={c.id} onClick={()=>setSelectedCompanyId(c.id)} className={`w-full rounded-lg border p-3 text-left ${selectedCompanyId===c.id?"border-emerald-400 bg-emerald-50/50":"border-slate-200"}`}><div className="flex justify-between gap-3"><span className="font-semibold">{c.trade_name}</span><span className="text-sm font-medium">{c.percentage}%</span></div><p className="mt-1 text-xs text-slate-500">NIF {c.nif} · {money(receipts.filter(r=>r.company_id===c.id && r.status==="aprovado").reduce((s,r)=>s+Number(r.amount??0),0))} auditados</p></button>)}</div>
+      {tab==="companies" && <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">{!companies.length && <div className="xl:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">A carteira está vazia. O contabilista ainda não tem empresas activas vinculadas. O mapeamento PGC ficará disponível assim que uma empresa aceitar o convite.</div>}
+        <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Carteira de empresas</h2><div className="mt-4 space-y-3">{!companyConciliation.length && <p className="py-6 text-center text-sm text-slate-500">Ainda não existem empresas vinculadas. Quando uma empresa aceitar o convite, aparecerá aqui.</p>}{companyConciliation.map(c=><button key={c.id} onClick={()=>setSelectedCompanyId(c.id)} className={`w-full rounded-lg border p-3 text-left ${selectedCompanyId===c.id?"border-emerald-400 bg-emerald-50/50":"border-slate-200"}`}><div className="flex justify-between gap-3"><span className="font-semibold">{c.trade_name}</span><span className="text-sm font-medium">{c.percentage}%</span></div><p className="mt-1 text-xs text-slate-500">NIF {c.nif} · {money(receipts.filter(r=>r.company_id===c.id && r.status==="aprovado").reduce((s,r)=>s+Number(r.amount??0),0))} auditados</p></button>)}</div>
         <div className="mt-5 border-t pt-5"><h3 className="font-semibold">Regime fiscal · {selectedCompany?.trade_name}</h3><div className="mt-3 grid gap-3 sm:grid-cols-2"><select value={regime} onChange={e=>setRegime(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="regime_geral">Regime Geral</option><option value="regime_simplificado">Regime Simplificado</option><option value="regime_exclusao">Regime de Exclusão</option></select><input type="number" min="0" placeholder="Limite anual (Kz), se aplicável" value={limit} onChange={e=>setLimit(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"/></div><div className="mt-3"><div className="mb-1 flex justify-between text-xs text-slate-500"><span>Faturação validada no ano</span><span>{limit ? Math.min(100,annualTotal/Number(limit)*100).toFixed(1)+"%" : "Limite não definido"}</span></div><div className="h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-emerald-500" style={{width:limit?Math.min(100,annualTotal/Number(limit)*100)+"%":"0%"}}/></div><p className="mt-1 text-xs text-slate-500">{money(annualTotal)} acumulados</p></div><button disabled={saving} onClick={()=>void saveFiscalProfile()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save className="size-4"/> Guardar regime</button></div></section>
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Mapeamento bancário para PGC</h2><p className="mt-1 text-sm text-slate-500">Associe cada IBAN da empresa à respectiva conta do Plano Geral de Contabilidade.</p><div className="mt-4 grid gap-2 sm:grid-cols-2"><select value={mappingBankId} onChange={e=>setMappingBankId(e.target.value)} className="rounded-lg border px-3 py-2 text-sm"><option value="">Seleccionar IBAN / conta bancária</option>{bankAccounts.filter(b=>b.company_id===selectedCompanyId).map(b=><option key={b.id} value={b.id}>{b.bank_code} · {b.iban || b.holder_name}</option>)}</select><input value={mappingCode} onChange={e=>setMappingCode(e.target.value)} placeholder="Código PGC (ex.: 43.1.1)" className="rounded-lg border px-3 py-2 text-sm"/><input value={mappingName} onChange={e=>setMappingName(e.target.value)} placeholder="Designação (ex.: Banco BAI)" className="rounded-lg border px-3 py-2 text-sm"/></div><button disabled={saving || !mappingBankId} onClick={()=>void savePgcMapping()} className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Guardar associação PGC</button><div className="mt-4 space-y-2">{pgcMappings.filter(x=>x.company_id===selectedCompanyId && x.is_active).map(x=><div key={x.id} className="rounded-lg bg-slate-50 p-3 text-sm"><b>{x.account_code} · {x.account_name}</b><p className="text-xs text-slate-500">{bankAccounts.find(b=>b.id===x.bank_account_id)?.iban || bankAccounts.find(b=>b.id===x.bank_account_id)?.bank_code || "Conta bancária"}</p></div>)}</div></section>
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Motor de regras PGC</h2><p className="mt-1 text-sm text-slate-500">As regras são aplicadas por prioridade ao ordenante e à descrição bancária.</p><div className="mt-4 grid gap-2 sm:grid-cols-2"><input value={ruleKeyword} onChange={e=>setRuleKeyword(e.target.value)} placeholder="Palavra-chave (ex.: Serviço)" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleCode} onChange={e=>setRuleCode(e.target.value)} placeholder="Conta PGC (ex.: 72.1)" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleName} onChange={e=>setRuleName(e.target.value)} placeholder="Designação da conta" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleTax} onChange={e=>setRuleTax(e.target.value)} placeholder="Tipo fiscal (opcional)" className="rounded-lg border px-3 py-2 text-sm"/></div><button disabled={saving} onClick={()=>void addRule()} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"><Plus className="size-4"/> Criar regra</button><div className="mt-5 space-y-2">{rules.filter(r=>r.company_id===selectedCompanyId).map(r=><div key={r.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 text-sm"><div><p className="font-semibold">{r.match_keyword} → {r.pgc_account_code}</p><p className="text-xs text-slate-500">{r.pgc_account_name}</p></div><span className={r.is_active?"text-emerald-600":"text-slate-400"}>{r.is_active?"Activa":"Inactiva"}</span></div>)}</div><button disabled={saving||!monthTransactions.length} onClick={()=>void applyRules()} className="mt-4 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50">Aplicar regras aos movimentos do mês</button></section>
       </div>}
-      {tab==="reconciliation" && <div className="space-y-5"><section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Alertas matemáticos para revisão (não fiscais)</h2><p className="text-sm text-slate-500">Sinaliza padrões de valores compatíveis com 6,5%; uma transferência bancária isolada não prova prestação de serviços, base tributável nem retenção.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{retentionCandidates.length} candidato(s)</span></div><div className="mt-4 space-y-2">{retentionCandidates.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"><div><p className="font-semibold">{t.sender_name || t.description || "Movimento bancário"}</p><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)} · Líquido {money(t.amount)}</p><p className="text-xs text-amber-700">Bruto estimado {money(t.gross)} · Retenção estimada {money(t.retained)}</p></div><button disabled={saving} onClick={()=>void markRetention(t)} className="rounded-lg bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white">Marcar para revisão</button></div>)}{!retentionCandidates.length&&<p className="py-6 text-center text-sm text-slate-500">Nenhum candidato matemático encontrado no mês.</p>}</div></section>
-        <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Entradas bancárias e comprovativos</h2><select value={receiptBankFilter} onChange={e=>setReceiptBankFilter(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="all">Todos os bancos</option>{Array.from(new Set(monthReceipts.map(r=>r.bank_code).filter(Boolean))).map(bank=><option key={bank} value={bank!}>{bank}</option>)}</select></div><div className="mt-3 grid gap-4 lg:grid-cols-2"><div><h3 className="mb-2 text-sm font-semibold">Movimentos bancários ({monthTransactions.length})</h3>{monthTransactions.slice(0,100).map(t=><div key={t.id} className="border-t py-2 text-sm"><div className="flex justify-between gap-2"><span>{t.sender_name||t.description||"—"}</span><b>{money(t.amount)}</b></div><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)}</p></div>)}</div><div><h3 className="mb-2 text-sm font-semibold">Comprovativos ({monthReceipts.length})</h3>{monthReceipts.filter(r=>receiptBankFilter==="all"||r.bank_code===receiptBankFilter).slice(0,100).map(r=><div key={r.id} className="border-t py-2 text-sm"><div className="flex justify-between gap-2"><span>{r.originator_name||r.file_name||"Comprovativo"}</span><b>{money(r.amount)}</b></div><p className="text-xs text-slate-500">{r.bank_code||"Banco —"} · {r.status} · {r.reconciliation_status}</p>{r.file_path&&<button onClick={()=>void openReceipt(r)} className="mt-1 text-xs font-semibold text-emerald-700 underline">Abrir original</button>}</div>)}</div></div></section></div>}
-      {tab==="requests" && <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]"><section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Movimentos sem comprovativo associado</h2><div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></div></div><div className="mt-4 space-y-2">{filteredPending.slice(0,100).map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-medium">{t.sender_name||t.description||"Movimento"}</p><p className="text-xs text-slate-500">{companies.find(c=>c.id===t.company_id)?.trade_name} · {t.bank_code} · {dateLabel(t.transaction_at)} · {money(t.amount)}</p></div><button disabled={saving} onClick={()=>void requestJustification(t)} className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700"><MessageCircle className="size-4"/> Enviar pedido WhatsApp</button></div>)}{!filteredPending.length&&<p className="py-6 text-center text-sm text-slate-500">Sem movimentos pendentes encontrados.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Registar diligência</h2><p className="mt-1 text-sm text-slate-500">Envie pedidos de factura e NIF pelo número WhatsApp do cliente. O pedido também fica registado no histórico da empresa.</p><label className="mt-4 block text-xs font-medium text-slate-600">WhatsApp do cliente (com indicativo internacional)</label><input value={requestPhone} onChange={e=>setRequestPhone(e.target.value)} placeholder="+244 923 000 000" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"/><label className="mt-3 block text-xs font-medium text-slate-600">Mensagem do pedido</label><textarea value={requestText} onChange={e=>setRequestText(e.target.value)} rows={5} className="mt-1 w-full rounded-lg border border-slate-200 p-3 text-sm"/><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Histórico de solicitações</h3>{requests.slice(0,30).map(r=><div key={r.id} className="border-t py-3 text-sm"><p>{r.mensagem}</p><p className="mt-1 text-xs text-slate-500">{companies.find(c=>c.id===r.company_id)?.trade_name||"Empresa"} · {dateLabel(r.created_at)} · {r.enviado_em ? "WhatsApp enviado em " + new Date(r.enviado_em).toLocaleString("pt-AO") : (r.canal_solicitacao || "painel") + " · " + r.status}</p>{r.resposta && <p className="mt-1 text-xs text-amber-700">{r.resposta}</p>}</div>)}</div></section></div>}
-      {tab==="reports" && <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Fecho mensal & exportação</h2><p className="text-sm text-slate-500">Os ficheiros são gerados localmente no navegador, sem processamento de PDF/Excel no Railway.</p></div><label className="text-sm">Mês/Ano<input type="month" value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2"/></label></div><div className="mt-5 grid gap-3 md:grid-cols-3"><ExportCard icon={FileText} title="Relatório Executivo PDF" description="Resumo de entradas, fraudes, bancos e movimentos." action="Gerar PDF" onClick={exportPdf}/><ExportCard icon={FileSpreadsheet} title="Exportar ERP XLSX / CSV" description="Colunas de movimento, ordenante, NIF, banco/PGC, valor, referência e estado." action="Descarregar XLSX" onClick={()=>void exportXlsx()}/><ExportCard icon={Download} title="Pacote Fiscal ZIP" description="PDFs originais disponíveis no armazenamento privado." action="Gerar ZIP" onClick={()=>void exportZip()}/></div><div className="mt-5 flex flex-wrap gap-2"><button onClick={exportCsv} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Exportar CSV</button><button disabled={saving || !selectedCompany} onClick={() => void closeMonth()} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Fechar Mês e Arquivar</button><span className="self-center text-xs text-slate-500">{monthTransactions.length} movimentos · {monthValidated.length} comprovativos validados · {money(monthTotal)}</span></div></section>}
+      {tab==="reconciliation" && <div className="space-y-5">{!companies.length && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">A conciliação e a análise de retenção aguardam o vínculo de uma empresa. Nenhum movimento será inventado ou estimado sem dados bancários.</div>}<section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Alertas matemáticos para revisão (não fiscais)</h2><p className="text-sm text-slate-500">Sinaliza padrões de valores compatíveis com 6,5%; uma transferência bancária isolada não prova prestação de serviços, base tributável nem retenção.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{retentionCandidates.length} candidato(s)</span></div><div className="mt-4 space-y-2">{retentionCandidates.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"><div><p className="font-semibold">{t.sender_name || t.description || "Movimento bancário"}</p><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)} · Líquido {money(t.amount)}</p><p className="text-xs text-amber-700">Bruto estimado {money(t.gross)} · Retenção estimada {money(t.retained)}</p></div><button disabled={saving} onClick={()=>void markRetention(t)} className="rounded-lg bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white">Marcar para revisão</button></div>)}{!retentionCandidates.length&&<p className="py-6 text-center text-sm text-slate-500">Nenhum candidato matemático encontrado no mês.</p>}</div></section>
+        <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Entradas bancárias e comprovativos</h2><select value={receiptBankFilter} onChange={e=>setReceiptBankFilter(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="all">Todos os bancos</option>{Array.from(new Set(monthReceipts.map(r=>r.bank_code).filter(Boolean))).map(bank=><option key={bank} value={bank!}>{bank}</option>)}</select></div><div className="mt-3 grid gap-4 lg:grid-cols-2"><div><h3 className="mb-2 text-sm font-semibold">Movimentos bancários ({monthTransactions.length})</h3>{monthTransactions.slice(0,100).map(t=><div key={t.id} className="border-t py-2 text-sm"><div className="flex justify-between gap-2"><span>{t.sender_name||t.description||"—"}</span><b>{money(t.amount)}</b></div><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)}</p></div>)}</div><div><h3 className="mb-2 text-sm font-semibold">Comprovativos ({monthReceipts.length})</h3>{monthReceipts.filter(r=>receiptBankFilter==="all"||r.bank_code===receiptBankFilter).slice(0,100).map(r=><div key={r.id} className="border-t py-2 text-sm"><div className="flex justify-between gap-2"><span>{r.originator_name||r.file_name||"Comprovativo"}</span><b>{money(r.amount)}</b></div><p className="text-xs text-slate-500">{r.bank_code||"Banco —"} · {r.status} · {r.reconciliation_status}</p>{r.is_extemporaneous && <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800">Extemporâneo (Mês Anterior Já Fechado)</span>}{r.is_archived && <span className="ml-2 inline-flex rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700">Arquivado</span>}{r.file_path&&<button onClick={()=>void openReceipt(r)} className="mt-1 text-xs font-semibold text-emerald-700 underline">Abrir original</button>}</div>)}</div></div></section></div>}
+      {tab==="requests" && <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]">{!companies.length && <div className="xl:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">As cobranças WhatsApp só ficam disponíveis depois de uma empresa estar vinculada e existirem movimentos sem factura ou NIF.</div>}<section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Movimentos sem comprovativo associado</h2><div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></div></div><div className="mt-4 space-y-2">{filteredPending.slice(0,100).map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-medium">{t.sender_name||t.description||"Movimento"}</p><p className="text-xs text-slate-500">{companies.find(c=>c.id===t.company_id)?.trade_name} · {t.bank_code} · {dateLabel(t.transaction_at)} · {money(t.amount)}</p></div><button disabled={saving} onClick={()=>void requestJustification(t)} className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700"><MessageCircle className="size-4"/> Enviar pedido WhatsApp</button></div>)}{!filteredPending.length&&<p className="py-6 text-center text-sm text-slate-500">Sem movimentos pendentes encontrados.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Registar diligência</h2><p className="mt-1 text-sm text-slate-500">Envie pedidos de factura e NIF pelo número WhatsApp do cliente. O pedido também fica registado no histórico da empresa.</p><label className="mt-4 block text-xs font-medium text-slate-600">WhatsApp do cliente (com indicativo internacional)</label><input value={requestPhone} onChange={e=>setRequestPhone(e.target.value)} placeholder="+244 923 000 000" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"/><label className="mt-3 block text-xs font-medium text-slate-600">Mensagem do pedido</label><textarea value={requestText} onChange={e=>setRequestText(e.target.value)} rows={5} className="mt-1 w-full rounded-lg border border-slate-200 p-3 text-sm"/><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Histórico de solicitações</h3>{requests.slice(0,30).map(r=><div key={r.id} className="border-t py-3 text-sm"><p>{r.mensagem}</p><p className="mt-1 text-xs text-slate-500">{companies.find(c=>c.id===r.company_id)?.trade_name||"Empresa"} · {dateLabel(r.created_at)} · {r.enviado_em ? "WhatsApp enviado em " + new Date(r.enviado_em).toLocaleString("pt-AO") : (r.canal_solicitacao || "painel") + " · " + r.status}</p>{r.resposta && <p className="mt-1 text-xs text-amber-700">{r.resposta}</p>}</div>)}</div></section></div>}
+      {tab==="reports" && <section className="rounded-xl border border-slate-200 bg-white p-5">{!companies.length && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Não há empresas vinculadas para fechar ou exportar. O arquivo fiscal só será criado quando houver comprovativos elegíveis.</div>}<div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Fecho mensal & exportação</h2><p className="text-sm text-slate-500">Os ficheiros são gerados localmente no navegador, sem processamento de PDF/Excel no Railway.</p></div><label className="text-sm">Mês/Ano<input type="month" value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2"/></label></div><div className="mt-5 grid gap-3 md:grid-cols-3"><ExportCard icon={FileText} title="Relatório Executivo PDF" description="Resumo de entradas, fraudes, bancos e movimentos." action="Gerar PDF" onClick={exportPdf}/><ExportCard icon={FileSpreadsheet} title="Exportar ERP XLSX / CSV" description="Colunas de movimento, ordenante, NIF, banco/PGC, valor, referência e estado." action="Descarregar XLSX" onClick={()=>void exportXlsx()}/><ExportCard icon={Download} title="Pacote Fiscal ZIP" description="PDFs originais disponíveis no armazenamento privado." action="Gerar ZIP" onClick={()=>void exportZip()}/></div><div className="mt-5 flex flex-wrap items-center gap-2"><label className="text-sm font-medium">Layout ERP<select value={erpLayout} onChange={e=>setErpLayout(e.target.value as typeof erpLayout)} className="ml-2 rounded-lg border border-slate-300 px-3 py-2"><option value="universal">Universal (Onta / Kacennu / SIGESC / AFROGEST / INVGEST)</option><option value="primavera">Cegid Primavera</option><option value="sage">Sage</option><option value="phc">PHC CS</option></select></label><button onClick={exportCsv} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Exportar CSV</button><button disabled={saving || !selectedCompany} onClick={() => void closeMonth()} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Fechar Mês e Arquivar</button><span className="self-center text-xs text-slate-500">{monthTransactions.length} movimentos · {monthValidated.length} comprovativos validados · {money(monthTotal)}</span></div></section>}
       {tab==="partner" && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Programa de parceria</h2><p className="mt-3 text-sm text-slate-500">Código exclusivo</p><p className="text-2xl font-bold tracking-wide">{profile?.referral_code || "Código não atribuído"}</p><p className="mt-2 break-all text-sm text-emerald-700">{profile?.referral_code ? "https://kuvika.online/register?ref="+profile.referral_code : "Solicite a atribuição do código ao suporte."}</p><div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-sm text-slate-500">Nível actual · {referralCount} empresas activas vinculadas</p><p className="mt-1 text-3xl font-bold text-emerald-600">{commissionRate}%</p><p className="text-sm font-semibold">{referralCount>=20?"Parceiro Embaixador":referralCount>=5?"Gabinete Certificado":"Parceiro Iniciante"}</p><p className="mt-2 text-xs text-slate-500">Escada indicativa: 20% (1–4), 25% (5–19), 30% (20+). O apuramento financeiro efectivo depende dos registos de comissão aprovados.</p></div><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Empresas indicadas</h3>{referrals.slice(0,20).map(r=><div key={r.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{r.referral_code} · {r.status}</span><b>{money(r.commission_amount)}</b></div>)}{!referrals.length&&<p className="mt-2 text-xs text-slate-500">Sem indicações registadas.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Extrato de comissões</h2><Metric title="Saldo de comissões não pagas" value={money(commissionBalance)} icon={Wallet}/><p className="mt-4 text-xs text-slate-500">IBAN de resgate: {profile?.payout_iban || "Não configurado"}</p><div className="mt-4 space-y-2">{commissions.slice(0,30).map(c=><div key={c.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{dateLabel(c.periodo)} · {c.status}</span><b>{money(c.valor_comissao)}</b></div>)}{!commissions.length&&<p className="py-4 text-sm text-slate-500">Ainda não existem comissões registadas.</p>}</div></section></div>}
-      </>}
       </div>
     </main>
+    {upgradeOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="accountant-upgrade-title"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Kuvika · Planos</p><h2 id="accountant-upgrade-title" className="mt-1 text-xl font-bold">Upgrade necessário</h2></div><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar">✕</button></div><p className="mt-3 text-sm text-slate-600">{upgradeReason}</p><div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="font-semibold">{upgradePlanCode==="accountant_enterprise"?"Gabinete Enterprise":"Gabinete Pro"}</p><p className="mt-1 text-sm text-slate-600">{upgradePlanCode==="accountant_enterprise"?"Até 50 empresas · colaboradores ilimitados · ferramentas avançadas":"Até 15 empresas · 4 colaboradores · Excel/ERP · ZIP · WhatsApp"}</p></div><div className="mt-5 flex flex-wrap justify-end gap-2"><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Agora não</button><button onClick={()=>void goToUpgrade()} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white">Continuar para upgrade</button></div><p className="mt-3 text-[11px] text-slate-500">O checkout Kursinha será aberto quando o URL estiver configurado no plano. Caso contrário, segue para a gestão de subscrição da Kuvika.</p></div></div>}
   </div>;
 }
 
