@@ -503,7 +503,7 @@ function AccountantPortal() {
         const name = (receipt.originator_name || "CLIENTE").normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,40) || "CLIENTE";
         const reference = (receipt.reference || receipt.id.slice(0,8)).normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,32) || receipt.id.slice(0,8);
         const mime = (receipt.mime_type || "").toLowerCase();
-        const extension = mime.includes("pdf") ? "pdf" : mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : (receipt.file_path.split(".").pop() || "bin").replace(/[^a-z0-9]/gi, "").toLowerCase();
+        const extension = mime.includes("pdf") ? "pdf" : mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : (receipt.file_path!.split(".").pop() || "bin").replace(/[^a-z0-9]/gi, "").toLowerCase();
         zipFiles[date + "_" + amount + "_" + name + "_" + reference + "." + extension] = new Uint8Array(await data.arrayBuffer());
       }
       if (!Object.keys(zipFiles).length) throw new Error("Os PDFs existem, mas nenhum documento pôde ser descarregado com as permissões actuais.");
