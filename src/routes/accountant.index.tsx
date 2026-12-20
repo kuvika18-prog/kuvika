@@ -236,30 +236,70 @@ function AccountantPortal() {
 
   useEffect(() => {
     if (!userId) return;
-    const channel = supabase.channel("accountant-company-links-" + userId)
-      .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients", filter: "accountant_user_id=eq." + userId }, () => {
-        void load();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "company_members", filter: "user_id=eq." + userId }, () => {
-        void load();
-      })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    let active = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    try {
+      channel = supabase.channel(`accountant-company-links-${userId}-${crypto.randomUUID()}`);
+      channel
+        .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients", filter: "accountant_user_id=eq." + userId }, () => {
+          if (active) void load();
+        })
+        .on("postgres_changes", { event: "*", schema: "public", table: "company_members", filter: "user_id=eq." + userId }, () => {
+          if (active) void load();
+        })
+        .subscribe((status, err) => {
+          if (err || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            console.error("[Kuvika Realtime] Estado do canal de vínculos do contabilista:", status, err);
+          }
+        });
+    } catch (err) {
+      console.error("[Kuvika Realtime] Não foi possível iniciar o canal de vínculos:", err);
+    }
+
+    return () => {
+      active = false;
+      if (channel) {
+        void supabase.removeChannel(channel).catch((err) => {
+          console.error("[Kuvika Realtime] Falha ao remover canal de vínculos:", err);
+        });
+      }
+    };
   }, [userId, load]);
 
 
 
-  // Actualização em tempo real: apenas tabelas existentes no schema externo auditado.
+  // Actualização em tempo real: cada execução do efeito possui um tópico exclusivo.
   useEffect(() => {
     if (!userId || !companies.length) return;
-    const channel = supabase.channel("accountant-portal-" + userId)
-      .on("postgres_changes", { event: "*", schema: "public", table: "receipts" }, () => { void load(); })
-      .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => { void load(); })
-      .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients" }, () => { void load(); })
-      .on("postgres_changes", { event: "*", schema: "public", table: "bank_transactions" }, () => { void load(); })
-      .on("postgres_changes", { event: "*", schema: "public", table: "subscriptions", filter: "user_id=eq." + userId }, () => { void load(); })
-      .subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    let active = true;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+
+    try {
+      channel = supabase.channel(`accountant-portal-${userId}-${crypto.randomUUID()}`);
+      channel
+        .on("postgres_changes", { event: "*", schema: "public", table: "receipts" }, () => { if (active) void load(); })
+        .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => { if (active) void load(); })
+        .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients" }, () => { if (active) void load(); })
+        .on("postgres_changes", { event: "*", schema: "public", table: "bank_transactions" }, () => { if (active) void load(); })
+        .on("postgres_changes", { event: "*", schema: "public", table: "subscriptions", filter: "user_id=eq." + userId }, () => { if (active) void load(); })
+        .subscribe((status, err) => {
+          if (err || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            console.error("[Kuvika Realtime] Estado do canal do portal contabilista:", status, err);
+          }
+        });
+    } catch (err) {
+      console.error("[Kuvika Realtime] Não foi possível iniciar o canal do portal contabilista:", err);
+    }
+
+    return () => {
+      active = false;
+      if (channel) {
+        void supabase.removeChannel(channel).catch((err) => {
+          console.error("[Kuvika Realtime] Falha ao remover canal do portal contabilista:", err);
+        });
+      }
+    };
   }, [userId, companies.length, load]);
 
   useEffect(() => {
