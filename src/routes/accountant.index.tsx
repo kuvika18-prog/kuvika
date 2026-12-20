@@ -180,7 +180,7 @@ function AccountantPortal() {
         { data: rf, error: referralError },
         { data: cm, error: commissionError }
       ] = await Promise.all([
-        supabase.from("profiles").select("id,full_name,email,office,professional_name,referral_code,payout_iban,role").eq("id", auth.user.id).single(),
+        supabase.from("profiles").select("id,full_name,email,office,professional_name,referral_code,payout_iban,phone,ocpca_number,avatar_url,role").eq("id", auth.user.id).single(),
         supabase.from("company_members").select("company_id,companies(id,trade_name,nif,owner_user_id)").eq("user_id", auth.user.id).eq("role", "accountant").eq("link_status", "ativo"),
         supabase.from("accountant_clients").select("company_id,companies(id,trade_name,nif,owner_user_id)").eq("accountant_user_id", auth.user.id).eq("status", "active"),
         supabase.from("subscriptions").select("status,started_at,expires_at,grace_until,receipt_usage,trial_receipt_limit,manual_override,plan:planos(id,nome,code,audience,preco_mensal,max_managed_companies,max_users,checkout_url,features)").eq("subject_type", "accountant").eq("user_id", auth.user.id).maybeSingle(),
