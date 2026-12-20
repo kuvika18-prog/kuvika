@@ -20,13 +20,13 @@ export const BUSINESS_NAV = [
 ] as const satisfies readonly NavItem[];
 
 export const ACCOUNTANT_NAV = [
-  { to: "/accountant", section: "fiscal", label: "Painel Fiscal & AGT", crumb: "Portal do Contabilista", icon: Calculator },
-  { to: "/accountant", section: "companies", label: "Empresas & PGC", crumb: "Portal do Contabilista", icon: Building2 },
-  { to: "/accountant", section: "reconciliation", label: "Conciliação & Retenção", crumb: "Portal do Contabilista", icon: Landmark },
-  { to: "/accountant", section: "requests", label: "Pendências & Cobrança", crumb: "Portal do Contabilista", icon: MessageCircle },
-  { to: "/accountant", section: "reports", label: "Fecho & Relatórios", crumb: "Portal do Contabilista", icon: FileText },
-  { to: "/accountant", section: "partner", label: "Parceria & Comissões", crumb: "Portal do Contabilista", icon: Handshake },
-  { to: "/accountant", section: "settings", label: "Configurações", crumb: "Portal do Contabilista", icon: UserCircle },
+  { to: "/accountant", section: "fiscal", label: "Painel Fiscal & AGT", crumb: "Painel Fiscal & AGT", icon: Calculator },
+  { to: "/accountant", section: "companies", label: "Empresas & PGC", crumb: "Painel Fiscal & AGT", icon: Building2 },
+  { to: "/accountant", section: "reconciliation", label: "Conciliação & Retenção", crumb: "Painel Fiscal & AGT", icon: Landmark },
+  { to: "/accountant", section: "requests", label: "Pendências & Cobrança", crumb: "Painel Fiscal & AGT", icon: MessageCircle },
+  { to: "/accountant", section: "reports", label: "Fecho & Relatórios", crumb: "Painel Fiscal & AGT", icon: FileText },
+  { to: "/accountant", section: "partner", label: "Parceria & Comissões", crumb: "Painel Fiscal & AGT", icon: Handshake },
+  { to: "/accountant", section: "settings", label: "Configurações", crumb: "Painel Fiscal & AGT", icon: UserCircle },
 ] as const satisfies readonly NavItem[];
 
 interface NavItem {
