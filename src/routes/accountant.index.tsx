@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { strToU8, zipSync } from "fflate";
 
-const API_BASE_URL = ((import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\\/$/, "");
+const API_BASE_URL = ((import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\/$/, "");
 
 type Tab = "fiscal" | "companies" | "reconciliation" | "requests" | "reports" | "partner";
 type Company = { id: string; trade_name: string; nif: string; owner_user_id: string };
@@ -277,7 +277,7 @@ function AccountantPortal() {
 
   async function requestJustification(tx: Transaction) {
     if (!requestText.trim()) return toast.error("Escreva a mensagem de solicitação.");
-    if (!/^\\+?[0-9\\s().-]{9,24}$/.test(requestPhone.trim())) return toast.error("Indique o número WhatsApp do cliente com indicativo internacional.");
+    if (!/^\+?[0-9\s().-]{9,24}$/.test(requestPhone.trim())) return toast.error("Indique o número WhatsApp do cliente com indicativo internacional.");
     setSaving(true);
     try {
       const { data: request, error } = await supabase.from("solicitacoes_contabilista").insert({
@@ -292,7 +292,7 @@ function AccountantPortal() {
         headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
         body: JSON.stringify({
           phoneNumber: requestPhone.trim(),
-          message: `${requestText.trim()}\\n\\nMovimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência: ${tx.reference || tx.id}`
+          message: `${requestText.trim()}\n\nMovimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência: ${tx.reference || tx.id}`
         })
       });
       const result = await response.json().catch(() => ({})) as { error?: string };
