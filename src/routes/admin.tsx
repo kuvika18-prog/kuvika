@@ -19,6 +19,8 @@ export const Route = createFileRoute("/admin")({
   component: AdminPage,
 });
 
+const API_BASE_URL = ((import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\/$/, "");
+
 const tabs: { id: Tab; label: string; icon: typeof Activity }[] = [
   { id: "overview", label: "Torre de Controlo", icon: Activity },
   { id: "companies", label: "Empresas & Assinaturas", icon: Building2 },
@@ -140,11 +142,21 @@ function AdminPage() {
       setDeleteBusy(false);
     }
   }
-  async function command(session: SessionRow, action: string) {
-    const { error } = await supabase.from("whatsapp_connections").update({ requested_action: action, action_requested_at: new Date().toISOString() }).eq("id", session.id);
-    if (error) return toast.error(error.message);
-    toast.success("Comando registado para o worker WhatsApp.");
-    await load();
+  async function command(session: SessionRow, action: "reconnect" | "reset") {
+    try {
+      const { data: { session: authSession } } = await supabase.auth.getSession();
+      if (!authSession?.access_token) throw new Error("A sessão expirou. Entre novamente.");
+      const response = await fetch(`${API_BASE_URL}/api/admin/whatsapp/${encodeURIComponent(session.company_id)}/${action}`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${authSession.access_token}`, "Content-Type": "application/json" },
+      });
+      const body = await response.json().catch(() => ({})) as { error?: string; status?: string };
+      if (!response.ok) throw new Error(body.error ?? `Falha no motor WhatsApp (HTTP ${response.status}).`);
+      toast.success(action === "reset" ? "Credenciais da sessão removidas e WhatsApp desligado." : "Pedido de reconexão enviado ao motor WhatsApp.");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível executar o comando WhatsApp.");
+    }
   }
   async function createPlan() {
     if (!planName.trim()) return toast.error("Indique o nome do plano.");
