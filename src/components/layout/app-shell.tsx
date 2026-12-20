@@ -159,7 +159,7 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
                 const section = "section" in item ? item.section : undefined;
                 const active = portal === "contabilista" ? accountantSection === section : pathname.startsWith(item.to);
                 return (
-                  <SidebarMenuItem key={item.to}>
+                  <SidebarMenuItem key={section ?? item.to}>
                     <SidebarMenuButton
                       asChild
                       isActive={active}
