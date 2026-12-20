@@ -353,3 +353,89 @@ grant select on public.planos to anon,authenticated;
 grant select,insert,update on public.accountant_clients,public.pgc_accounts,public.kuvika_devices to authenticated;
 grant select on public.subscriptions,public.accountants to authenticated;
 grant select on public.system_settings to anon,authenticated;
+
+
+-- Post-deployment hardening and existing-trial reconciliation.
+update public.subscriptions s
+set expires_at=coalesce(s.expires_at,coalesce(c.trial_ends_at,c.created_at+interval '30 days'))
+from public.companies c
+where s.subject_type='company' and s.company_id=c.id and s.status='trial' and s.expires_at is null;
+
+-- Existing fiscal accountant relationships become explicit panel links.
+insert into public.accountant_clients(accountant_user_id,company_id,status,linked_by)
+select contabilista_id,company_id,'active',contabilista_id
+from public.company_fiscal_profiles
+on conflict(accountant_user_id,company_id) do nothing;
+
+grant usage on schema private to authenticated;
+alter function public.kuvika_check_entitlement(text,uuid,text) volatile;
+
+-- Company owners (not an arbitrary accountant) establish or revoke client links.
+drop policy if exists accountant_clients_admin_insert on public.accountant_clients;
+create policy accountant_clients_admin_insert on public.accountant_clients for insert to authenticated
+with check (exists(select 1 from public.companies c where c.id=company_id and c.owner_user_id=(select auth.uid())) or (select private.kuvika_is_super_admin()));
+drop policy if exists accountant_clients_participant_update on public.accountant_clients;
+create policy accountant_clients_participant_update on public.accountant_clients for update to authenticated
+using (exists(select 1 from public.companies c where c.id=company_id and c.owner_user_id=(select auth.uid())) or (select private.kuvika_is_super_admin()))
+with check (exists(select 1 from public.companies c where c.id=company_id and c.owner_user_id=(select auth.uid())) or (select private.kuvika_is_super_admin()));
+
+drop policy if exists pgc_accounts_accountant_write on public.pgc_accounts;
+create policy pgc_accounts_accountant_write on public.pgc_accounts for all to authenticated
+using ((accountant_user_id=(select auth.uid()) and exists(select 1 from public.accountant_clients ac where ac.accountant_user_id=(select auth.uid()) and ac.company_id=pgc_accounts.company_id and ac.status='active')) or (select private.kuvika_is_super_admin()))
+with check ((accountant_user_id=(select auth.uid()) and exists(select 1 from public.accountant_clients ac where ac.accountant_user_id=(select auth.uid()) and ac.company_id=pgc_accounts.company_id and ac.status='active')) or (select private.kuvika_is_super_admin()));
+
+create or replace function private.kuvika_entitlement_check(p_subject_type text,p_subject_id uuid,p_feature text)
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare
+ s public.subscriptions%rowtype; pl public.planos%rowtype; uid uuid:=(select auth.uid());
+ allowed_subject boolean:=false; receipt_cap integer; iban_cap integer; device_cap integer; company_cap integer; user_cap integer;
+ used_count integer:=0; resource_count integer:=0; feature_enabled boolean:=true;
+begin
+ if uid is null then return jsonb_build_object('allowed',false,'reason','AUTH_REQUIRED'); end if;
+ if p_subject_type='company' then
+  allowed_subject:=private.kuvika_is_super_admin()
+   or exists(select 1 from public.companies c where c.id=p_subject_id and c.owner_user_id=uid)
+   or exists(select 1 from public.company_members m where m.company_id=p_subject_id and m.user_id=uid and m.link_status='ativo');
+  select * into s from public.subscriptions where subject_type='company' and company_id=p_subject_id for update;
+ elsif p_subject_type='accountant' then
+  allowed_subject:=private.kuvika_is_super_admin() or uid=p_subject_id;
+  select * into s from public.subscriptions where subject_type='accountant' and user_id=p_subject_id for update;
+ else return jsonb_build_object('allowed',false,'reason','INVALID_SUBJECT'); end if;
+ if not allowed_subject then return jsonb_build_object('allowed',false,'reason','FORBIDDEN'); end if;
+ if s.id is null then return jsonb_build_object('allowed',false,'reason','SUBSCRIPTION_NOT_FOUND'); end if;
+ if s.status='suspended' then return jsonb_build_object('allowed',false,'reason','ACCOUNT_SUSPENDED'); end if;
+ if s.status in ('expired','cancelled') then return jsonb_build_object('allowed',false,'reason','SUBSCRIPTION_EXPIRED'); end if;
+ if s.status='past_due' and (s.grace_until is null or now()>s.grace_until) then return jsonb_build_object('allowed',false,'reason','PAYMENT_GRACE_EXPIRED'); end if;
+ if s.status='trial' and s.expires_at is not null and now()>s.expires_at then return jsonb_build_object('allowed',false,'reason','TRIAL_EXPIRED'); end if;
+ if s.plan_id is not null then select * into pl from public.planos where id=s.plan_id and is_active=true; end if;
+ receipt_cap:=coalesce(s.trial_receipt_limit,pl.max_receipts); iban_cap:=pl.max_ibans; device_cap:=pl.max_devices; company_cap:=pl.max_managed_companies; user_cap:=pl.max_users;
+ if p_feature in ('validate_receipt','automatic_validation','whatsapp_automatic') and p_subject_type='company' then
+  used_count:=case when s.usage_period_start<date_trunc('month',now()) then 0 else s.receipt_usage end;
+  if receipt_cap is not null and used_count>=receipt_cap then return jsonb_build_object('allowed',false,'reason','RECEIPT_LIMIT_REACHED','used',used_count,'limit',receipt_cap); end if;
+ end if;
+ if p_feature='add_iban' and p_subject_type='company' then
+  select count(*) into resource_count from public.bank_accounts where company_id=p_subject_id and is_active and account_type='iban';
+  if iban_cap is not null and resource_count>=iban_cap then return jsonb_build_object('allowed',false,'reason','IBAN_LIMIT_REACHED','used',resource_count,'limit',iban_cap,'upgrade_code','empresa_pro'); end if;
+ end if;
+ if p_feature='add_device' and p_subject_type='company' then
+  select count(*) into resource_count from public.kuvika_devices where company_id=p_subject_id and is_active;
+  if device_cap is not null and resource_count>=device_cap then return jsonb_build_object('allowed',false,'reason','DEVICE_LIMIT_REACHED','used',resource_count,'limit',device_cap,'upgrade_code','empresa_pro'); end if;
+ end if;
+ if p_feature='add_user' and p_subject_type='company' then
+  select count(*)+1 into resource_count from public.company_members where company_id=p_subject_id and link_status='ativo';
+  if user_cap is not null and resource_count>=user_cap then return jsonb_build_object('allowed',false,'reason','USER_LIMIT_REACHED','used',resource_count,'limit',user_cap,'upgrade_code','empresa_pro'); end if;
+ end if;
+ if p_feature='add_company' and p_subject_type='accountant' then
+  select count(*) into resource_count from public.accountant_clients where accountant_user_id=p_subject_id and status='active';
+  if company_cap is not null and resource_count>=company_cap then return jsonb_build_object('allowed',false,'reason','COMPANY_LIMIT_REACHED','used',resource_count,'limit',company_cap,'upgrade_code','accountant_pro'); end if;
+ end if;
+ if p_feature in ('primavera_export','sage_export','fiscal_zip','csv_export','whatsapp_pending_alerts','whatsapp_automatic','whatsapp_semi_automatic','custom_whatsapp_messages','pdf_reports','excel_reports','vip_setup_included') then
+  if s.status='trial' and s.plan_id is null then feature_enabled:=true;
+  else feature_enabled:=coalesce((pl.features->>p_feature)::boolean,false); end if;
+  if not feature_enabled then return jsonb_build_object('allowed',false,'reason','FEATURE_NOT_IN_PLAN','feature',p_feature); end if;
+ end if;
+ return jsonb_build_object('allowed',true,'reason',null,'status',s.status,'plan_id',s.plan_id,'receipt_usage',s.receipt_usage,'receipt_limit',receipt_cap,'expires_at',s.expires_at,'grace_until',s.grace_until,'features',coalesce(pl.features,'{}'::jsonb));
+end $$;
+revoke all on function private.kuvika_entitlement_check(text,uuid,text) from public;
+grant execute on function private.kuvika_entitlement_check(text,uuid,text) to authenticated;
