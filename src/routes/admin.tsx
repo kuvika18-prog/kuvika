@@ -69,6 +69,7 @@ function AdminPage() {
   const [offerMode, setOfferMode] = useState<"days" | "volume">("volume");
   const [trialDays, setTrialDays] = useState("30");
   const [freeReceiptLimit, setFreeReceiptLimit] = useState("15");
+  const [maintenance, setMaintenance] = useState(false);
   const [planDrafts, setPlanDrafts] = useState<Record<string, any>>({});
 
   useEffect(() => {
