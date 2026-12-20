@@ -40,6 +40,7 @@ function AdminPage() {
   const [accountants, setAccountants] = useState<any[]>([]);
   const [frauds, setFrauds] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
+  const [receiptStats, setReceiptStats] = useState({ total: 0, approved: 0, fraud: 0, pending: 0 });
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeMessage, setNoticeMessage] = useState("");
   const [planName, setPlanName] = useState("");
@@ -63,6 +64,7 @@ function AdminPage() {
         supabase.from("profiles").select("id,full_name,email,ocpca_number,referral_code,is_active").eq("role", "contabilista"),
         supabase.from("blacklist_fraudes").select("*").order("created_at", { ascending: false }).limit(100),
         supabase.from("pagamentos_assinaturas").select("*,companies(trade_name)").eq("status", "pendente").order("created_at", { ascending: false }),
+        supabase.from("receipts").select("id,status"),
       ]);
       for (const result of results) if (result.error) throw result.error;
       setCompanies((results[0].data ?? []) as CompanyRow[]);
@@ -71,6 +73,8 @@ function AdminPage() {
       setAccountants(results[3].data ?? []);
       setFrauds(results[4].data ?? []);
       setPayments(results[5].data ?? []);
+      const receiptRows = results[6].data ?? [];
+      setReceiptStats({ total: receiptRows.length, approved: receiptRows.filter((r: any) => r.status === "aprovado").length, fraud: receiptRows.filter((r: any) => r.status === "fraude").length, pending: receiptRows.filter((r: any) => !["aprovado", "fraude"].includes(r.status)).length });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Falha ao carregar dados administrativos.");
     } finally { setLoading(false); }
@@ -138,7 +142,7 @@ function AdminPage() {
       <div className="space-y-6 p-5 md:p-8">
         {loading ? <p className="text-sm text-slate-500">A carregar dados reais do Supabase…</p> : null}
         {tab === "overview" && <><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[
-          ["Empresas ativas",activeCompanies,Building2],["Empresas em trial",trialCompanies,Activity],["Contabilistas parceiros",accountants.length,Calculator],["Fraudes na blacklist",frauds.length,ShieldAlert]
+          ["Empresas ativas",activeCompanies,Building2],["Empresas em trial",trialCompanies,Activity],["Contabilistas parceiros",accountants.length,Calculator],["Fraudes na blacklist",frauds.length,ShieldAlert],["Comprovativos registados",receiptStats.total,FileSearch],["Aprovados automaticamente",receiptStats.approved,ShieldCheck]
         ].map(([label,value,Icon]: any) => <section key={label} className="rounded-xl border border-slate-200 bg-white p-5"><Icon className="mb-3 size-5 text-emerald-600"/><p className="text-sm text-slate-500">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></section>)}</div><section className="rounded-xl border bg-white p-5"><h2 className="font-semibold">Pagamentos de assinatura por aprovar</h2>{payments.length ? payments.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-medium">{p.companies?.trade_name ?? "Empresa"}</p><p className="text-sm text-slate-500">{Number(p.valor).toLocaleString("pt-AO")} Kz</p></div><div className="flex gap-2"><Button size="sm" onClick={() => void approvePayment(p,true)}>Aprovar</Button><Button size="sm" variant="outline" onClick={() => void approvePayment(p,false)}>Rejeitar</Button></div></div>) : <p className="mt-3 text-sm text-slate-500">Sem pagamentos pendentes.</p>}</section></>}
         {tab === "companies" && <section className="overflow-hidden rounded-xl border bg-white"><div className="border-b p-5"><h2 className="font-semibold">Empresas & subscrições</h2><p className="text-sm text-slate-500">Renovações e suspensão são gravadas no banco.</p></div>{companies.map((c) => <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 border-b p-4 last:border-0"><div><p className="font-medium">{c.trade_name}</p><p className="text-xs text-slate-500">NIF {c.nif} · {c.subscription_status} · Expira: {c.data_expiracao ? new Date(c.data_expiracao).toLocaleDateString("pt-AO") : "Não definida"}</p></div><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => void renew(c,30)}>Renovar +30 dias</Button><Button size="sm" variant="outline" onClick={() => void renew(c,365)}>+1 ano</Button><Button size="sm" variant="destructive" onClick={() => void suspend(c)}>Suspender</Button></div></div>)}</section>}
         {tab === "whatsapp" && <section className="overflow-hidden rounded-xl border bg-white"><div className="border-b p-5"><h2 className="font-semibold">Monitor de instâncias WhatsApp</h2><p className="text-sm text-slate-500">Os comandos ficam em fila para o serviço Railway consumir.</p></div>{sessions.map((s) => <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 border-b p-4"><div><p className="font-medium">{s.companies?.trade_name ?? s.company_id}</p><p className="text-xs text-slate-500">{s.phone_number ?? "Sem número"} · {s.status} · {s.last_activity_at ? new Date(s.last_activity_at).toLocaleString("pt-AO") : "Sem atividade"}</p></div><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => void command(s,"reconnect")}>Reconectar</Button><Button size="sm" variant="destructive" onClick={() => void command(s,"reset")}>Resetar sessão</Button></div></div>)}</section>}
