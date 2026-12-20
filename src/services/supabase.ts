@@ -71,8 +71,13 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
     .from("profiles")
     .select("id,full_name,email,phone,role,professional_name,office,referral_code,is_active")
     .eq("id", authUser.id)
-    .single();
-  if (profileError) throw profileError;
+    .maybeSingle();
+  if (profileError) {
+    throw new Error(`Não foi possível consultar o perfil no Supabase (${profileError.code ?? "sem código"}): ${profileError.message}`);
+  }
+  if (!profile) {
+    throw new Error("A autenticação foi concluída, mas o perfil Kuvika ainda não existe. O trigger de criação pode não ter sido executado. Execute a migração de recuperação e tente novamente.");
+  }
 
   const profileRow = profile as ProfileRow & { is_active?: boolean };
   if (profileRow.is_active === false) throw new Error("Esta conta está desativada. Contacte o suporte Kuvika.");
