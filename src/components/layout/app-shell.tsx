@@ -41,6 +41,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useCurrentCompany, useCurrentUser } from "@/hooks/use-session";
 import { cn } from "@/lib/utils";
+import { supabase } from "@/lib/supabase";
 import { accountantService, authService } from "@/services";
 import { appStore, useAppStore } from "@/state/app-store";
 import type { User, UserRole, WhatsAppStatus } from "@/types";
@@ -102,6 +103,7 @@ export function AppShell({ portal }: { portal: PortalRole }) {
         <PortalSidebar portal={portal} user={user} />
         <SidebarInset className="min-w-0 bg-background">
           <Topbar portal={portal} user={user} />
+          <NotificationBanner />
           {portal === "empresa" && <BalcaoBar />}
           <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-6 px-4 py-6 md:px-8">
             <Outlet />
@@ -280,22 +282,68 @@ function BalcaoBar() {
   );
 }
 
+type PortalNotification = { id: string; title: string; message: string; notification_type: string; created_at: string; action_label?: string | null; action_url?: string | null };
+function usePortalNotifications() {
+  const [items, setItems] = useState<PortalNotification[]>([]);
+  const [readIds, setReadIds] = useState<string[]>([]);
+  const load = async () => {
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) return;
+    const [{ data }, { data: reads }] = await Promise.all([
+      supabase.from("system_notifications").select("id,title,message,notification_type,created_at,action_label,action_url").order("created_at", { ascending: false }).limit(30),
+      supabase.from("notification_reads").select("notification_id").eq("user_id", auth.user.id),
+    ]);
+    setItems((data ?? []) as PortalNotification[]);
+    setReadIds((reads ?? []).map((r: any) => r.notification_id));
+  };
+  useEffect(() => {
+    void load();
+    const channel = supabase.channel("portal-notifications")
+      .on("postgres_changes", { event: "*", schema: "public", table: "system_notifications" }, () => { void load(); })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, []);
+  const markRead = async (id: string) => {
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) return;
+    const { error } = await supabase.from("notification_reads").upsert({ notification_id: id, user_id: auth.user.id, read_at: new Date().toISOString() }, { onConflict: "notification_id,user_id" });
+    if (!error) setReadIds((current) => current.includes(id) ? current : [...current, id]);
+  };
+  return { items, readIds, markRead };
+}
 function NotificationsButton() {
+  const { items, readIds, markRead } = usePortalNotifications();
+  const unread = items.filter((item) => !readIds.includes(item.id));
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="icon" className="size-9" aria-label="Notificações">
+        <Button variant="outline" size="icon" className="relative size-9" aria-label={`Notificações, ${unread.length} por ler`}>
           <Bell className="size-4" aria-hidden />
+          {unread.length > 0 && <span className="absolute -right-1 -top-1 grid size-4 place-items-center rounded-full bg-emerald-600 text-[10px] text-white">{Math.min(unread.length, 9)}</span>}
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-4">
-        <p className="text-sm font-semibold">Notificações</p>
-        <p className="mt-2 text-sm text-muted-foreground">
-          Ainda não existem eventos registados para esta conta.
-        </p>
+        <div className="flex items-center justify-between"><p className="text-sm font-semibold">Notificações</p><span className="text-xs text-muted-foreground">{unread.length} por ler</span></div>
+        <div className="mt-3 max-h-80 space-y-2 overflow-y-auto">
+          {items.map((item) => <button key={item.id} onClick={() => void markRead(item.id)} className="w-full rounded-lg border p-3 text-left hover:bg-muted/50">
+            <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium">{item.title}</span>{!readIds.includes(item.id) && <span className="size-2 rounded-full bg-emerald-600" />}</div>
+            <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{item.message}</p>
+            <p className="mt-2 text-[10px] text-muted-foreground">{new Date(item.created_at).toLocaleString("pt-AO")}</p>
+          </button>)}
+          {!items.length && <p className="py-4 text-sm text-muted-foreground">Ainda não existem notificações.</p>}
+        </div>
       </PopoverContent>
     </Popover>
   );
+}
+function NotificationBanner() {
+  const { items, readIds, markRead } = usePortalNotifications();
+  const urgent = items.find((item) => ["urgent", "warning"].includes(item.notification_type) && !readIds.includes(item.id));
+  if (!urgent) return null;
+  return <div className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 md:mx-8">
+    <div><p className="text-sm font-semibold">{urgent.title}</p><p className="text-sm">{urgent.message}</p></div>
+    <Button size="sm" variant="outline" onClick={() => void markRead(urgent.id)}>Confirmar leitura</Button>
+  </div>;
 }
 
 function UserMenu({ portal, user }: { portal: PortalRole; user: User }) {
