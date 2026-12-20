@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { Download, FileArchive, FileSpreadsheet, LockKeyhole, ShieldCheck } from "lucide-react";
-import { zipSync, strToU8 } from "fflate";
+import { zipSync } from "fflate";
 import { toast } from "sonner";
 import { PageHeader, Panel, PanelHeader, TableSkeleton } from "@/components/shared/ui-blocks";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ function downloadBlob(blob: Blob, name: string) {
   URL.revokeObjectURL(url);
 }
 function safePart(value: string) {
-  return value.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "Sem_Dados";
+  return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "Sem_Dados";
 }
 function amountPart(value: number | string) {
   return Number(value || 0).toFixed(2).replace(".", "-") + "Kz";
@@ -65,7 +65,7 @@ function excelXml(rows: Record<string, string | number>[]) {
 }
 function buildExportRows(closing: ClosingRow) {
   return (closing.manifest ?? []).map((item) => ({
-    date: item.transaction_at ? new Date(item.transaction_at).toLocaleDateString("pt-AO") : "",
+    date: item.transaction_at ? new Date(item.transaction_at).toLocaleDateString("pt-AO", { timeZone: "Africa/Luanda" }) : "",
     description: item.invoice_number ? "Factura " + item.invoice_number : "Comprovativo validado",
     customer: item.customer_name ?? "Não identificado",
     nif: item.fiscal_nif ?? "",
