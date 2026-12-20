@@ -53,3 +53,11 @@ using (
   or (target_user_id is null and target_company_id is null and audience='accountants' and exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.role='contabilista'))
  )
 );
+
+do $$
+begin
+ if exists(select 1 from pg_publication where pubname='supabase_realtime')
+ and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='support_tickets') then
+  alter publication supabase_realtime add table public.support_tickets;
+ end if;
+end $$;
