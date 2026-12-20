@@ -43,7 +43,13 @@ function safePart(value: string) {
   return value.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "Sem_Dados";
 }
 function amountPart(value: number | string) {
-  return Number(value || 0).toFixed(2).replace(".", "-");
+  return Number(value || 0).toFixed(2).replace(".", "-") + "Kz";
+}
+function monthInLuanda(value: string) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Africa/Luanda", year: "numeric", month: "2-digit" }).formatToParts(new Date(value));
+  const year = parts.find((part) => part.type === "year")?.value ?? "";
+  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  return `${year}-${month}-01`;
 }
 function periodLabel(value: string) {
   return new Intl.DateTimeFormat("pt-AO", { month: "long", year: "numeric", timeZone: "Africa/Luanda" }).format(new Date(value + "T12:00:00"));
@@ -107,11 +113,9 @@ function MonthlyClosePage() {
   const closingForPeriod = closings.data?.find((item) => item.period_start === periodStart);
   const eligible = useMemo(() => (receipts.data ?? []).filter((row) => {
     const businessDate = row.transaction_at ?? row.received_at;
-    const d = new Date(businessDate);
-    const dateMonth = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-01`;
+    const dateMonth = monthInLuanda(businessDate);
     if (row.is_extemporaneous) {
-      const verified = new Date(row.verified_at ?? row.received_at);
-      return `${verified.getFullYear()}-${String(verified.getMonth()+1).padStart(2,"0")}-01` === periodStart;
+      return monthInLuanda(row.verified_at ?? row.received_at) === periodStart;
     }
     return dateMonth === periodStart;
   }),[receipts.data,periodStart]);
@@ -158,8 +162,9 @@ function MonthlyClosePage() {
         const date = item.transaction_at ? new Date(item.transaction_at).toISOString().slice(0,10) : closing.period_start;
         const client = safePart(item.customer_name ?? "Cliente");
         const ref = safePart(item.reference ?? item.receipt_id);
-        const ext = item.file_name?.split(".").pop()?.toLowerCase() || (item.mime_type === "image/png" ? "png" : "pdf");
-        files[`${date}_${amountPart(item.amount)}_${client}_${ref}.${ext}`] = bytes;
+        const extRaw = item.file_name?.split(".").pop()?.toLowerCase() || (item.mime_type === "image/png" ? "png" : "pdf");
+        const ext = /^[a-z0-9]{2,5}$/.test(extRaw) ? extRaw : "pdf";
+        files[`${date}_${amountPart(item.amount)}_${client}_${ref}_${String(item.receipt_id).slice(0,8)}.${ext}`] = bytes;
       }
       if (!Object.keys(files).length) throw new Error("Este fecho não contém ficheiros disponíveis no Storage.");
       downloadBlob(new Blob([zipSync(files)],{type:"application/zip"}),`Kuvika_Arquivo_Fiscal_${closing.period_start.slice(0,7)}.zip`);
