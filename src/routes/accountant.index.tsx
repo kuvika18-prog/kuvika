@@ -71,8 +71,8 @@ function excelColumn(index: number) {
   while (n > 0) { const r = (n - 1) % 26; out = String.fromCharCode(65 + r) + out; n = Math.floor((n - 1) / 26); }
   return out;
 }
-function makeXlsx(rows: Record<string, unknown>[]) {
-  const headers = Object.keys(rows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
+function makeXlsx(rows: Record<string, unknown>[], explicitHeaders?: string[]) {
+  const headers = explicitHeaders ?? Object.keys(rows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
   const matrix = [headers, ...rows.map(row => headers.map(header => row[header]))];
   const sheetRows = matrix.map((row, ri) => {
     const cells = row.map((value, ci) => {
@@ -145,11 +145,12 @@ function AccountantPortal() {
   const graceDate = subscription?.grace_until
     ? new Date(subscription.grace_until)
     : expiryDate ? new Date(expiryDate.getTime() + 3 * 86400000) : null;
-  const subscriptionExpired = !subscription || ["suspended","cancelled"].includes(subscription.status)
-    || (!!graceDate && Date.now() > graceDate.getTime())
-    || (subscription.status === "active" && !!expiryDate && Date.now() > expiryDate.getTime() + 3 * 86400000);
+  const subscriptionExpired = !subscription || (!subscription.manual_override && ["suspended","cancelled"].includes(subscription.status))
+    || (!subscription?.manual_override && !!graceDate && Date.now() > graceDate.getTime())
+    || (!subscription?.manual_override && subscription.status === "active" && !!expiryDate && Date.now() > expiryDate.getTime() + 3 * 86400000);
   const planLimit = subscription?.plan?.max_managed_companies ?? null;
   const canUseFeature = (feature: string) => {
+    if (subscription?.manual_override) return true;
     if (subscriptionExpired) return false;
     if (feature === "csv_export") return !!(planFeatures.csv_export || planFeatures.primavera_export || planFeatures.sage_export || planFeatures.advanced_excel_export);
     return !!planFeatures[feature];
@@ -402,30 +403,41 @@ function AccountantPortal() {
     } finally { setSaving(false); }
   }
 
-  const exportRows = monthTransactions.map(t => {
+  const canonicalExportRows = monthTransactions.map(t => {
     const a = annotations.find(x => x.bank_transaction_id === t.id);
     const matchedReceipt = receipts.find(r => r.company_id === t.company_id && r.reference && r.reference === t.reference);
     return {
-      "Data Movimento": dateLabel(t.transaction_at),
-      "Descrição": t.description ?? "",
-      "Cliente/Ordenante": t.sender_name ?? matchedReceipt?.originator_name ?? "",
-      "NIF": companies.find(company => company.id === t.company_id)?.nif ?? "",
-      "Banco/Conta PGC": [t.bank_code, a?.pgc_account_code, a?.pgc_account_name].filter(Boolean).join(" · "),
-      "Valor Kz": Number(t.amount),
-      "Referência": t.reference ?? t.id,
-      "Status": matchedReceipt?.status ?? "Por conciliar"
+      date: dateLabel(t.transaction_at),
+      description: t.description ?? "",
+      customer: t.sender_name ?? matchedReceipt?.originator_name ?? "",
+      nif: matchedReceipt?.fiscal_nif ?? "",
+      account: [t.bank_code, a?.pgc_account_code, a?.pgc_account_name].filter(Boolean).join(" · "),
+      amount: Number(t.amount),
+      reference: t.reference ?? t.id,
+      status: matchedReceipt?.status ?? "Por conciliar",
     };
+  });
+  const erpColumns = {
+    universal: ["Data Movimento","Descrição","Cliente","NIF","Banco / Conta PGC","Valor (Kz)","Referência"],
+    primavera: ["Data Movimento","Descrição","Entidade","NIF","Conta","Valor","Referência"],
+    sage: ["Date","Details","Customer","Tax Number","Nominal Account","Net Amount","Reference"],
+    phc: ["Data","Documento","Nome","NIF","Conta PGC","Valor","Referência"],
+  } as const;
+  const exportHeaders = erpColumns[erpLayout];
+  const exportRows = canonicalExportRows.map(row => {
+    const values = [row.date,row.description,row.customer,row.nif,row.account,row.amount,row.reference];
+    return Object.fromEntries(exportHeaders.map((header,index) => [header,values[index]]));
   });
 
   async function exportXlsx() {
     if (!featureAllowed("primavera_export", "Exportação Excel Primavera/Sage/PHC")) return;
-    const data = makeXlsx(exportRows as Record<string, unknown>[]);
+    const data = makeXlsx(exportRows as Record<string, unknown>[], [...exportHeaders]);
     const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
     downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-erp-" + selectedMonth + ".xlsx");
   }
   function exportCsv() {
     if (!featureAllowed("csv_export", "Exportação CSV")) return;
-    const headers = Object.keys(exportRows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
+    const headers = [...exportHeaders];
     const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r\n");
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
   }
