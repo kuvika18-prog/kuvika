@@ -1,7 +1,389 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { toast } from "sonner";
+import {
+  Activity, Building2, CalendarClock, Calculator, FileSpreadsheet, FileText,
+  Handshake, Landmark, Loader2, RefreshCw, Search, ShieldCheck, Wallet,
+  AlertTriangle, Download, MessageCircle, Plus, Save, CheckCircle2
+} from "lucide-react";
+import jsPDF from "jspdf";
+import * as XLSX from "xlsx";
+import JSZip from "jszip";
+
+type Tab = "fiscal" | "companies" | "reconciliation" | "requests" | "reports" | "partner";
+type Company = { id: string; trade_name: string; nif: string; owner_user_id: string };
+type Transaction = {
+  id: string; company_id: string; bank_code: string; transaction_at: string;
+  sender_name: string | null; description: string | null; reference: string | null;
+  amount: number; currency_code: string;
+};
+type Receipt = {
+  id: string; company_id: string; bank_code: string | null; amount: number | null;
+  transaction_at: string | null; received_at: string; status: string; reconciliation_status: string;
+  file_path: string | null; file_name: string | null; originator_name: string | null;
+  reference: string | null; fraud_score: number | null;
+};
+type Rule = { id: string; company_id: string; match_keyword: string; pgc_account_code: string; pgc_account_name: string; tax_type: string | null; is_active: boolean; priority: number };
+type Annotation = { id: string; company_id: string; bank_transaction_id: string | null; receipt_id: string | null; pgc_account_code: string | null; pgc_account_name: string | null; retencao_fonte: boolean; retencao_taxa: number | null; retencao_valor: number | null; valor_bruto: number | null; valor_liquido: number | null; retencao_confirmada: boolean };
+
+const money = (value: number | null | undefined) => new Intl.NumberFormat("pt-AO", { maximumFractionDigits: 2 }).format(Number(value || 0)) + " Kz";
+const dateLabel = (value: string | null | undefined) => value ? new Date(value).toLocaleDateString("pt-AO") : "—";
+const startOfMonth = (year: number, month: number) => new Date(year, month, 1);
+const endOfMonth = (year: number, month: number) => new Date(year, month + 1, 0, 23, 59, 59);
+function lastBusinessDay(year: number, month: number) {
+  const date = new Date(year, month + 1, 0);
+  while (date.getDay() === 0 || date.getDay() === 6) date.setDate(date.getDate() - 1);
+  return date;
+}
+function countdown(target: Date) {
+  return Math.ceil((new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime() - new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()).getTime()) / 86400000);
+}
+function obligationDate(kind: "irt" | "retencao" | "iva") {
+  const now = new Date();
+  if (kind === "irt") {
+    const due = new Date(now.getFullYear(), now.getMonth(), 10);
+    if (now.getDate() > 10) due.setMonth(due.getMonth() + 1);
+    return due;
+  }
+  if (kind === "retencao") {
+    let due = lastBusinessDay(now.getFullYear(), now.getMonth());
+    if (now > due) due = lastBusinessDay(now.getFullYear(), now.getMonth() + 1);
+    return due;
+  }
+  return lastBusinessDay(now.getFullYear(), now.getMonth() + 1);
+}
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url; anchor.download = filename; anchor.click();
+  URL.revokeObjectURL(url);
+}
+function csvCell(value: unknown) {
+  const text = String(value ?? "");
+  return '"' + text.replaceAll('"', '""') + '"';
+}
 
 export const Route = createFileRoute("/accountant/")({
-  beforeLoad: () => {
-    throw redirect({ to: "/accountant/companies" });
-  },
+  beforeLoad: () => undefined,
+  component: AccountantPortal,
 });
+
+function AccountantPortal() {
+  const [tab, setTab] = useState<Tab>("fiscal");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [userId, setUserId] = useState("");
+  const [profile, setProfile] = useState<any>(null);
+  const [companies, setCompanies] = useState<Company[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState("");
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [rules, setRules] = useState<Rule[]>([]);
+  const [annotations, setAnnotations] = useState<Annotation[]>([]);
+  const [requests, setRequests] = useState<any[]>([]);
+  const [referrals, setReferrals] = useState<any[]>([]);
+  const [commissions, setCommissions] = useState<any[]>([]);
+  const [fiscalProfiles, setFiscalProfiles] = useState<any[]>([]);
+  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [ruleKeyword, setRuleKeyword] = useState("");
+  const [ruleCode, setRuleCode] = useState("");
+  const [ruleName, setRuleName] = useState("");
+  const [ruleTax, setRuleTax] = useState("");
+  const [regime, setRegime] = useState("regime_geral");
+  const [limit, setLimit] = useState("");
+  const [search, setSearch] = useState("");
+  const [requestText, setRequestText] = useState("Solicitamos o envio do comprovativo/documento justificativo em falta para concluirmos a conciliação contabilística.");
+
+  const selectedCompany = companies.find(c => c.id === selectedCompanyId) ?? companies[0];
+  const activeCompanyIds = useMemo(() => new Set(companies.map(c => c.id)), [companies]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data: auth, error: authError } = await supabase.auth.getUser();
+      if (authError || !auth.user) throw new Error("Sessão não autenticada. Inicie sessão novamente.");
+      setUserId(auth.user.id);
+      const [{ data: p, error: pError }, { data: memberships, error: mError }] = await Promise.all([
+        supabase.from("profiles").select("id,full_name,email,office,professional_name,referral_code,payout_iban,role").eq("id", auth.user.id).single(),
+        supabase.from("company_members").select("company_id,companies(id,trade_name,nif,owner_user_id)").eq("user_id", auth.user.id).eq("role", "accountant").eq("link_status", "ativo")
+      ]);
+      if (pError) throw pError;
+      if (mError) throw mError;
+      if (p?.role !== "contabilista") throw new Error("Esta área está reservada a contas com o perfil contabilista.");
+      setProfile(p);
+      const linked = (memberships ?? []).map((m: any) => m.companies).filter(Boolean) as Company[];
+      setCompanies(linked);
+      const companyIds = linked.map(c => c.id);
+      const nextSelected = companyIds.includes(selectedCompanyId) ? selectedCompanyId : (companyIds[0] ?? "");
+      setSelectedCompanyId(nextSelected);
+      if (!companyIds.length) {
+        setTransactions([]); setReceipts([]); setRules([]); setAnnotations([]); setRequests([]);
+        setFiscalProfiles([]); setReferrals([]); setCommissions([]);
+        return;
+      }
+      const [tx, rc, ru, an, rq, fp, rf, cm] = await Promise.all([
+        supabase.from("bank_transactions").select("id,company_id,bank_code,transaction_at,sender_name,description,reference,amount,currency_code").in("company_id", companyIds).order("transaction_at", { ascending: false }).limit(1500),
+        supabase.from("receipts").select("id,company_id,bank_code,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,originator_name,reference,fraud_score").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
+        supabase.from("pgc_classification_rules").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id).order("priority"),
+        supabase.from("contabilista_lancamentos").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id),
+        supabase.from("solicitacoes_contabilista").select("*").eq("contabilista_id", auth.user.id).order("created_at", { ascending: false }).limit(500),
+        supabase.from("company_fiscal_profiles").select("*").eq("contabilista_id", auth.user.id).in("company_id", companyIds),
+        supabase.from("accountant_referrals").select("id,referred_company_id,referral_code,status,commission_amount,currency_code,created_at,paid_at").eq("accountant_user_id", auth.user.id).order("created_at", { ascending: false }),
+        supabase.from("comissoes_contabilistas").select("*").eq("contabilista_id", auth.user.id).order("periodo", { ascending: false })
+      ]);
+      for (const result of [tx, rc, ru, an, rq, fp, rf, cm]) if (result.error) throw result.error;
+      setTransactions((tx.data ?? []) as Transaction[]);
+      setReceipts((rc.data ?? []) as Receipt[]);
+      setRules((ru.data ?? []) as Rule[]);
+      setAnnotations((an.data ?? []) as Annotation[]);
+      setRequests(rq.data ?? []);
+      setFiscalProfiles(fp.data ?? []);
+      setReferrals(rf.data ?? []);
+      setCommissions(cm.data ?? []);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível carregar o Portal do Contabilista.");
+    } finally { setLoading(false); }
+  }, [selectedCompanyId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const selectedFiscal = fiscalProfiles.find(x => x.company_id === selectedCompany?.id && x.ano_fiscal === new Date().getFullYear());
+  useEffect(() => {
+    if (selectedFiscal) { setRegime(selectedFiscal.regime_fiscal); setLimit(selectedFiscal.limite_faturacao_anual?.toString() ?? ""); }
+    else { setRegime("regime_geral"); setLimit(""); }
+  }, [selectedFiscal?.id, selectedCompanyId]);
+
+  const monthStart = new Date(selectedMonth + "-01T00:00:00");
+  const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1);
+  const monthTransactions = transactions.filter(t => t.company_id === selectedCompany?.id && new Date(t.transaction_at) >= monthStart && new Date(t.transaction_at) < monthEnd);
+  const monthReceipts = receipts.filter(r => r.company_id === selectedCompany?.id && new Date(r.transaction_at ?? r.received_at) >= monthStart && new Date(r.transaction_at ?? r.received_at) < monthEnd);
+  const validatedReceipts = receipts.filter(r => r.company_id === selectedCompany?.id && r.status === "aprovado");
+  const monthValidated = monthReceipts.filter(r => r.status === "aprovado");
+  const monthTotal = monthValidated.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const monthFraud = monthReceipts.filter(r => r.status === "fraude" || Number(r.fraud_score ?? 0) >= 80).length;
+  const annualTotal = validatedReceipts.filter(r => new Date(r.transaction_at ?? r.received_at).getFullYear() === new Date().getFullYear()).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const companyConciliation = companies.map(c => {
+    const cr = receipts.filter(r => r.company_id === c.id && r.status === "aprovado");
+    const pending = receipts.filter(r => r.company_id === c.id && (r.reconciliation_status === "por_conciliar" || r.status === "pendente"));
+    const total = cr.length + pending.length;
+    return { ...c, percentage: total ? Math.round(cr.length / total * 100) : 0, pending: pending.length };
+  });
+  const retentionCandidates = monthTransactions.map(t => {
+    const net = Number(t.amount);
+    const gross = net / 0.935;
+    const roundedGross = Math.round(gross / 1000) * 1000;
+    const expectedNet = roundedGross * 0.935;
+    const match = roundedGross > net && Math.abs(expectedNet - net) <= Math.max(2, net * 0.003);
+    return { ...t, gross: roundedGross, retained: roundedGross - net, match };
+  }).filter(t => t.match);
+
+  async function saveFiscalProfile() {
+    if (!selectedCompany) return;
+    setSaving(true);
+    try {
+      const payload = { company_id: selectedCompany.id, contabilista_id: userId, regime_fiscal: regime, limite_faturacao_anual: limit.trim() ? Number(limit) : null, ano_fiscal: new Date().getFullYear() };
+      const { error } = await supabase.from("company_fiscal_profiles").upsert(payload, { onConflict: "company_id,contabilista_id,ano_fiscal" });
+      if (error) throw error;
+      toast.success("Perfil fiscal guardado.");
+      await load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao guardar regime fiscal."); }
+    finally { setSaving(false); }
+  }
+
+  async function addRule() {
+    if (!selectedCompany || !ruleKeyword.trim() || !ruleCode.trim() || !ruleName.trim()) return toast.error("Preencha palavra-chave, conta PGC e designação.");
+    setSaving(true);
+    try {
+      const { error } = await supabase.from("pgc_classification_rules").insert({
+        company_id: selectedCompany.id, contabilista_id: userId, match_keyword: ruleKeyword.trim(),
+        pgc_account_code: ruleCode.trim(), pgc_account_name: ruleName.trim(), tax_type: ruleTax.trim() || null
+      });
+      if (error) throw error;
+      setRuleKeyword(""); setRuleCode(""); setRuleName(""); setRuleTax("");
+      toast.success("Regra PGC criada."); await load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao criar regra."); }
+    finally { setSaving(false); }
+  }
+
+  async function applyRules() {
+    if (!selectedCompany) return;
+    setSaving(true);
+    try {
+      const rows = monthTransactions.map(t => {
+        const haystack = [t.sender_name, t.description].filter(Boolean).join(" ").toLocaleLowerCase("pt-AO");
+        const rule = rules.filter(r => r.company_id === selectedCompany.id && r.is_active && haystack.includes(r.match_keyword.toLocaleLowerCase("pt-AO"))).sort((a,b) => a.priority-b.priority)[0];
+        return rule ? { company_id: selectedCompany.id, contabilista_id: userId, bank_transaction_id: t.id, pgc_account_code: rule.pgc_account_code, pgc_account_name: rule.pgc_account_name, tax_type: rule.tax_type } : null;
+      }).filter(Boolean);
+      if (rows.length) {
+        const { error } = await supabase.from("contabilista_lancamentos").upsert(rows as any[], { onConflict: "contabilista_id,bank_transaction_id" });
+        if (error) throw error;
+      }
+      toast.success(rows.length ? rows.length + " movimentos classificados por regras PGC." : "Nenhum movimento corresponde às regras activas.");
+      await load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao aplicar regras PGC."); }
+    finally { setSaving(false); }
+  }
+
+  async function markRetention(t: typeof retentionCandidates[number]) {
+    setSaving(true);
+    try {
+      const { error } = await supabase.from("contabilista_lancamentos").upsert({
+        company_id: t.company_id, contabilista_id: userId, bank_transaction_id: t.id,
+        retencao_fonte: true, retencao_taxa: 6.5, retencao_valor: t.retained,
+        valor_bruto: t.gross, valor_liquido: t.amount, retencao_confirmada: false,
+        observacoes: "Detecção matemática automática; aguarda confirmação documental do contabilista."
+      }, { onConflict: "contabilista_id,bank_transaction_id" });
+      if (error) throw error;
+      toast.success("Indicação de retenção guardada para revisão.");
+      await load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao guardar retenção."); }
+    finally { setSaving(false); }
+  }
+
+  async function requestJustification(tx: Transaction) {
+    if (!requestText.trim()) return toast.error("Escreva a mensagem de solicitação.");
+    setSaving(true);
+    try {
+      const { error } = await supabase.from("solicitacoes_contabilista").insert({
+        company_id: tx.company_id, contabilista_id: userId, bank_transaction_id: tx.id,
+        mensagem: requestText.trim(), status: "pendente", canal_solicitacao: "painel"
+      });
+      if (error) throw error;
+      toast.success("Solicitação registada no painel da empresa. O envio WhatsApp depende da integração Baileys.");
+      await load();
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao registar solicitação."); }
+    finally { setSaving(false); }
+  }
+
+  const exportRows = monthTransactions.map(t => {
+    const a = annotations.find(x => x.bank_transaction_id === t.id);
+    const amount = Number(t.amount);
+    return {
+      "Data": dateLabel(t.transaction_at),
+      "Conta PGC": a?.pgc_account_code ?? "",
+      "Descrição/Ordenante": [t.description, t.sender_name].filter(Boolean).join(" · "),
+      "Valor Bruto": a?.valor_bruto ?? amount,
+      "Retenção 6.5%": a?.retencao_valor ?? 0,
+      "Valor Líquido": a?.valor_liquido ?? amount,
+      "Nº Transação": t.reference ?? t.id,
+      "Banco": t.bank_code
+    };
+  });
+
+  async function exportXlsx() {
+    const sheet = XLSX.utils.json_to_sheet(exportRows);
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, sheet, "Movimentos");
+    const data = XLSX.write(book, { bookType: "xlsx", type: "array" });
+    downloadBlob(new Blob([data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-erp-" + selectedMonth + ".xlsx");
+  }
+  function exportCsv() {
+    const headers = Object.keys(exportRows[0] ?? { Data: "", "Conta PGC": "", "Descrição/Ordenante": "", "Valor Bruto": "", "Retenção 6.5%": "", "Valor Líquido": "", "Nº Transação": "", Banco: "" });
+    const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r\n");
+    downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
+  }
+  function exportPdf() {
+    const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+    pdf.setFillColor(15, 23, 42); pdf.rect(0, 0, 297, 27, "F");
+    pdf.setTextColor(255,255,255); pdf.setFontSize(16); pdf.text("KUVIKA | RELATÓRIO EXECUTIVO", 14, 12);
+    pdf.setFontSize(9); pdf.text((profile?.office || profile?.professional_name || "Gabinete de Contabilidade") + " · " + (selectedCompany?.trade_name ?? ""), 14, 20);
+    pdf.setTextColor(15,23,42); pdf.setFontSize(10);
+    pdf.text("Período: " + selectedMonth, 14, 37);
+    pdf.text("Entradas validadas: " + money(monthTotal), 14, 46);
+    pdf.text("Fraudes bloqueadas/sinalizadas: " + monthFraud, 110, 46);
+    const retained = annotations.filter(a => a.company_id === selectedCompany?.id && a.retencao_fonte && monthTransactions.some(t => t.id === a.bank_transaction_id)).reduce((sum,a) => sum + Number(a.retencao_valor ?? 0),0);
+    pdf.text("Retenções sinalizadas: " + money(retained), 210, 46);
+    const bankTotals = new Map<string,number>();
+    monthValidated.forEach(r => bankTotals.set(r.bank_code || "Não identificado", (bankTotals.get(r.bank_code || "Não identificado") || 0) + Number(r.amount ?? 0)));
+    let y = 58; pdf.setFontSize(9); pdf.text("Resumo por banco", 14, y); y += 6;
+    bankTotals.forEach((value, bank) => { pdf.text(bank + ": " + money(value), 18, y); y += 5; });
+    y += 5; pdf.text("Movimentos bancários do período", 14, y); y += 7;
+    pdf.setFontSize(7);
+    pdf.text("Data | Banco | Ordenante/Descrição | Valor | Referência", 14, y); y += 5;
+    monthTransactions.slice(0, 32).forEach(t => {
+      if (y > 190) { pdf.addPage(); y = 18; }
+      const line = [dateLabel(t.transaction_at), t.bank_code, (t.sender_name || t.description || "—").slice(0,38), money(t.amount), (t.reference || t.id).slice(0,22)].join(" | ");
+      pdf.text(line, 14, y); y += 5;
+    });
+    pdf.save("kuvika-relatorio-" + selectedMonth + ".pdf");
+  }
+  async function exportZip() {
+    const zip = new JSZip();
+    const docs = monthReceipts.filter(r => r.file_path && r.file_path.toLowerCase().includes(".pdf"));
+    if (!docs.length) return toast.error("Não existem PDFs originais identificados neste mês.");
+    setSaving(true);
+    try {
+      for (const receipt of docs) {
+        const { data, error } = await supabase.storage.from("kuvika-receipts").download(receipt.file_path!);
+        if (error) { console.warn("Documento não acessível:", receipt.id, error.message); continue; }
+        const date = (receipt.transaction_at ?? receipt.received_at).slice(0,10);
+        const amount = Number(receipt.amount ?? 0).toFixed(2).replace(".", "-");
+        const name = (receipt.originator_name || "ORDENANTE").replace(/[^\p{L}\p{N}-]+/gu, "_").slice(0,40);
+        zip.file(date + "_" + amount + "-Kz_" + name + ".pdf", data);
+      }
+      const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+      downloadBlob(blob, "kuvika-pacote-fiscal-" + selectedMonth + ".zip");
+      toast.success("Pacote fiscal gerado no navegador.");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao criar ZIP."); }
+    finally { setSaving(false); }
+  }
+
+  const pendingTransactions = transactions.filter(t => activeCompanyIds.has(t.company_id) && !receipts.some(r => r.company_id === t.company_id && r.reference && r.reference === t.reference));
+  const filteredPending = pendingTransactions.filter(t => [t.sender_name,t.description,t.reference].some(v => (v || "").toLocaleLowerCase("pt-AO").includes(search.toLocaleLowerCase("pt-AO"))));
+  const referralCount = companies.length;
+  const commissionRate = referralCount >= 20 ? 30 : referralCount >= 5 ? 25 : 20;
+  const commissionBalance = commissions.filter(c => c.status !== "pago").reduce((sum,c) => sum + Number(c.valor_comissao ?? 0), 0);
+  const tabs: { id: Tab; label: string; icon: any }[] = [
+    { id:"fiscal",label:"Painel Fiscal & AGT",icon:CalendarClock },
+    { id:"companies",label:"Empresas & PGC",icon:Building2 },
+    { id:"reconciliation",label:"Conciliação & Retenção",icon:Landmark },
+    { id:"requests",label:"Pendências & Cobrança",icon:MessageCircle },
+    { id:"reports",label:"Fecho & Relatórios",icon:FileSpreadsheet },
+    { id:"partner",label:"Parceria & Comissões",icon:Handshake }
+  ];
+
+  if (loading) return <div className="min-h-[70vh] grid place-items-center text-slate-500"><Loader2 className="mr-2 inline size-5 animate-spin"/> A carregar o Portal do Contabilista…</div>;
+
+  return <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
+      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-7">
+        <div><p className="text-xs font-medium uppercase tracking-wide text-emerald-600">Kuvika · Área profissional</p><h1 className="text-xl font-bold">Portal do Contabilista</h1><p className="text-xs text-slate-500">{profile?.office || profile?.professional_name || profile?.full_name || "Gabinete"} · {companies.length} empresa(s) vinculada(s)</p></div>
+        <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50"><RefreshCw className="size-4"/> Actualizar</button>
+      </div>
+      <nav className="mx-auto flex max-w-[1600px] gap-1 overflow-x-auto px-3 pb-2 md:px-6">{tabs.map(t => <button key={t.id} onClick={() => setTab(t.id)} className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${tab===t.id ? "bg-[#0F172A] text-white" : "text-slate-600 hover:bg-slate-100"}`}><t.icon className="size-4"/>{t.label}</button>)}</nav>
+    </header>
+    <main className="mx-auto max-w-[1600px] space-y-6 p-4 md:p-7">
+      {!companies.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900"><AlertTriangle className="mb-2 size-5"/><h2 className="font-semibold">Nenhuma empresa vinculada</h2><p className="text-sm">A sua conta ainda não tem uma associação activa em company_members com o papel accountant. Peça à empresa que conclua o convite do contabilista.</p></section> : <>
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
+        <label className="text-sm font-medium">Empresa activa</label>
+        <select value={selectedCompanyId} onChange={e=>setSelectedCompanyId(e.target.value)} className="min-w-[240px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">{companies.map(c=><option key={c.id} value={c.id}>{c.trade_name} · {c.nif}</option>)}</select>
+        <span className="ml-auto text-xs text-slate-500">Dados lidos directamente do Supabase · AOA (Kz)</span>
+      </div>
+      {tab==="fiscal" && <div className="space-y-5">
+        <div className="grid gap-4 md:grid-cols-3">{([{name:"IRT & INSS",date:obligationDate("irt"),note:"Prazo mensal de referência · dia 10"},{name:"Retenção na Fonte",date:obligationDate("retencao"),note:"Último dia útil do mês"},{name:"IVA & SAF-T",date:obligationDate("iva"),note:"Último dia útil do mês seguinte"}] as const).map(o=><section key={o.name} className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex items-center justify-between"><p className="text-sm font-semibold">{o.name}</p><CalendarClock className="size-5 text-emerald-600"/></div><p className="mt-3 text-3xl font-bold tabular-nums">{Math.max(0,countdown(o.date))}<span className="ml-1 text-sm font-medium text-slate-500">dias</span></p><p className="mt-1 text-xs text-slate-500">{o.note} · {dateLabel(o.date.toISOString())}</p></section>)}</div>
+        <div className="grid gap-4 md:grid-cols-3"><Metric title="Entradas validadas no mês" value={money(monthTotal)} icon={Wallet}/><Metric title="Fraudes sinalizadas" value={String(monthFraud)} icon={ShieldCheck}/><Metric title="Movimentos bancários" value={String(monthTransactions.length)} icon={Activity}/></div>
+        <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Conciliação da carteira</h2><div className="mt-4 space-y-4">{companyConciliation.map(c=><div key={c.id}><div className="mb-1 flex justify-between gap-3 text-sm"><span className="font-medium">{c.trade_name}</span><span className="tabular-nums">{c.percentage}% · {c.pending} pendência(s)</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{width:c.percentage+"%"}}/></div></div>)}</div></section>
+        <p className="text-xs text-slate-500">Calendário indicativo configurado conforme os prazos de referência fornecidos para este portal. Confirme os prazos e obrigações aplicáveis no calendário oficial da AGT/INSS para cada exercício e regime.</p>
+      </div>}
+      {tab==="companies" && <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
+        <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Carteira de empresas</h2><div className="mt-4 space-y-3">{companyConciliation.map(c=><button key={c.id} onClick={()=>setSelectedCompanyId(c.id)} className={`w-full rounded-lg border p-3 text-left ${selectedCompanyId===c.id?"border-emerald-400 bg-emerald-50/50":"border-slate-200"}`}><div className="flex justify-between gap-3"><span className="font-semibold">{c.trade_name}</span><span className="text-sm font-medium">{c.percentage}%</span></div><p className="mt-1 text-xs text-slate-500">NIF {c.nif} · {money(receipts.filter(r=>r.company_id===c.id && r.status==="aprovado").reduce((s,r)=>s+Number(r.amount??0),0))} auditados</p></button>)}</div>
+        <div className="mt-5 border-t pt-5"><h3 className="font-semibold">Regime fiscal · {selectedCompany?.trade_name}</h3><div className="mt-3 grid gap-3 sm:grid-cols-2"><select value={regime} onChange={e=>setRegime(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="regime_geral">Regime Geral</option><option value="regime_simplificado">Regime Simplificado</option><option value="regime_exclusao">Regime de Exclusão</option></select><input type="number" min="0" placeholder="Limite anual (Kz), se aplicável" value={limit} onChange={e=>setLimit(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"/></div><div className="mt-3"><div className="mb-1 flex justify-between text-xs text-slate-500"><span>Faturação validada no ano</span><span>{limit ? Math.min(100,annualTotal/Number(limit)*100).toFixed(1)+"%" : "Limite não definido"}</span></div><div className="h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-emerald-500" style={{width:limit?Math.min(100,annualTotal/Number(limit)*100)+"%":"0%"}}/></div><p className="mt-1 text-xs text-slate-500">{money(annualTotal)} acumulados</p></div><button disabled={saving} onClick={()=>void saveFiscalProfile()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save className="size-4"/> Guardar regime</button></div></section>
+        <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Motor de regras PGC</h2><p className="mt-1 text-sm text-slate-500">As regras são aplicadas por prioridade ao ordenante e à descrição bancária.</p><div className="mt-4 grid gap-2 sm:grid-cols-2"><input value={ruleKeyword} onChange={e=>setRuleKeyword(e.target.value)} placeholder="Palavra-chave (ex.: Serviço)" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleCode} onChange={e=>setRuleCode(e.target.value)} placeholder="Conta PGC (ex.: 72.1)" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleName} onChange={e=>setRuleName(e.target.value)} placeholder="Designação da conta" className="rounded-lg border px-3 py-2 text-sm"/><input value={ruleTax} onChange={e=>setRuleTax(e.target.value)} placeholder="Tipo fiscal (opcional)" className="rounded-lg border px-3 py-2 text-sm"/></div><button disabled={saving} onClick={()=>void addRule()} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"><Plus className="size-4"/> Criar regra</button><div className="mt-5 space-y-2">{rules.filter(r=>r.company_id===selectedCompanyId).map(r=><div key={r.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 p-3 text-sm"><div><p className="font-semibold">{r.match_keyword} → {r.pgc_account_code}</p><p className="text-xs text-slate-500">{r.pgc_account_name}</p></div><span className={r.is_active?"text-emerald-600":"text-slate-400"}>{r.is_active?"Activa":"Inactiva"}</span></div>)}</div><button disabled={saving||!monthTransactions.length} onClick={()=>void applyRules()} className="mt-4 rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-50">Aplicar regras aos movimentos do mês</button></section>
+      </div>}
+      {tab==="reconciliation" && <div className="space-y-5"><section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Detetor matemático de retenção na fonte</h2><p className="text-sm text-slate-500">Procura valores líquidos próximos de 93,5% de um valor bruto arredondado. Cada resultado exige validação documental.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{retentionCandidates.length} candidato(s)</span></div><div className="mt-4 space-y-2">{retentionCandidates.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"><div><p className="font-semibold">{t.sender_name || t.description || "Movimento bancário"}</p><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)} · Líquido {money(t.amount)}</p><p className="text-xs text-amber-700">Bruto estimado {money(t.gross)} · Retenção estimada {money(t.retained)}</p></div><button disabled={saving} onClick={()=>void markRetention(t)} className="rounded-lg bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white">Marcar para revisão</button></div>)}{!retentionCandidates.length&&<p className="py-6 text-center text-sm text-slate-500">Nenhum candidato matemático encontrado no mês.</p>}</div></section>
+        <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Entradas bancárias e comprovativos</h2><div className="mt-3 grid gap-4 lg:grid-cols-2"><div><h3 className="mb-2 text-sm font-semibold">Movimentos bancários ({monthTransactions.length})</h3>{monthTransactions.slice(0,100).map(t=><div key={t.id} className="border-t py-2 text-sm"><div className="flex justify-between gap-2"><span>{t.sender_name||t.description||"—"}</span><b>{money(t.amount)}</b></div><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)}</p></div>)}</div><div><h3 className="mb-2 text-sm font-semibold">Comprovativos ({monthReceipts.length})</h3>{monthReceipts.slice(0,100).map(r=><div key={r.id} className="border-t py-2 text-sm"><div className="flex justify-between gap-2"><span>{r.originator_name||r.file_name||"Comprovativo"}</span><b>{money(r.amount)}</b></div><p className="text-xs text-slate-500">{r.bank_code||"Banco —"} · {r.status} · {r.reconciliation_status}</p></div>)}</div></div></section></div>}
+      {tab==="requests" && <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]"><section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Movimentos sem comprovativo associado</h2><div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></div></div><div className="mt-4 space-y-2">{filteredPending.slice(0,100).map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-medium">{t.sender_name||t.description||"Movimento"}</p><p className="text-xs text-slate-500">{companies.find(c=>c.id===t.company_id)?.trade_name} · {t.bank_code} · {dateLabel(t.transaction_at)} · {money(t.amount)}</p></div><button disabled={saving} onClick={()=>void requestJustification(t)} className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700"><MessageCircle className="size-4"/> Cobrar justificativo</button></div>)}{!filteredPending.length&&<p className="py-6 text-center text-sm text-slate-500">Sem movimentos pendentes encontrados.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Registar diligência</h2><p className="mt-1 text-sm text-slate-500">A solicitação fica registada com data/hora no painel da empresa. O envio WhatsApp só será activado quando o endpoint Baileys estiver integrado.</p><textarea value={requestText} onChange={e=>setRequestText(e.target.value)} rows={5} className="mt-4 w-full rounded-lg border border-slate-200 p-3 text-sm"/><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Histórico de solicitações</h3>{requests.slice(0,30).map(r=><div key={r.id} className="border-t py-3 text-sm"><p>{r.mensagem}</p><p className="mt-1 text-xs text-slate-500">{companies.find(c=>c.id===r.company_id)?.trade_name||"Empresa"} · {dateLabel(r.created_at)} · {r.status}</p></div>)}</div></section></div>}
+      {tab==="reports" && <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Fecho mensal & exportação</h2><p className="text-sm text-slate-500">Os ficheiros são gerados localmente no navegador, sem processamento de PDF/Excel no Railway.</p></div><label className="text-sm">Mês/Ano<input type="month" value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2"/></label></div><div className="mt-5 grid gap-3 md:grid-cols-3"><ExportCard icon={FileText} title="Relatório Executivo PDF" description="Resumo de entradas, fraudes, bancos e movimentos." action="Gerar PDF" onClick={exportPdf}/><ExportCard icon={FileSpreadsheet} title="Exportar ERP XLSX / CSV" description="Colunas de data, PGC, valores, retenção e banco." action="Descarregar XLSX" onClick={()=>void exportXlsx()}/><ExportCard icon={Download} title="Pacote Fiscal ZIP" description="PDFs originais disponíveis no armazenamento privado." action="Gerar ZIP" onClick={()=>void exportZip()}/></div><div className="mt-5 flex flex-wrap gap-2"><button onClick={exportCsv} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Exportar CSV</button><span className="self-center text-xs text-slate-500">{monthTransactions.length} movimentos · {monthValidated.length} comprovativos validados · {money(monthTotal)}</span></div></section>}
+      {tab==="partner" && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Programa de parceria</h2><p className="mt-3 text-sm text-slate-500">Código exclusivo</p><p className="text-2xl font-bold tracking-wide">{profile?.referral_code || "Código não atribuído"}</p><p className="mt-2 break-all text-sm text-emerald-700">{profile?.referral_code ? "https://kuvika.online/register?ref="+profile.referral_code : "Solicite a atribuição do código ao suporte."}</p><div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-sm text-slate-500">Nível actual · {referralCount} empresas activas vinculadas</p><p className="mt-1 text-3xl font-bold text-emerald-600">{commissionRate}%</p><p className="text-sm font-semibold">{referralCount>=20?"Parceiro Embaixador":referralCount>=5?"Gabinete Certificado":"Parceiro Iniciante"}</p><p className="mt-2 text-xs text-slate-500">Escada indicativa: 20% (1–4), 25% (5–19), 30% (20+). O apuramento financeiro efectivo depende dos registos de comissão aprovados.</p></div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Extrato de comissões</h2><Metric title="Saldo de comissões não pagas" value={money(commissionBalance)} icon={Wallet}/><p className="mt-4 text-xs text-slate-500">IBAN de resgate: {profile?.payout_iban || "Não configurado"}</p><div className="mt-4 space-y-2">{commissions.slice(0,30).map(c=><div key={c.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{dateLabel(c.periodo)} · {c.status}</span><b>{money(c.valor_comissao)}</b></div>)}{!commissions.length&&<p className="py-4 text-sm text-slate-500">Ainda não existem comissões registadas.</p>}</div></section></div>}
+      </>}
+    </main>
+  </div>;
+}
+
+function Metric({title,value,icon:Icon}: {title:string;value:string;icon:any}) {
+  return <section className="rounded-xl border border-slate-200 bg-white p-4"><Icon className="mb-2 size-5 text-emerald-600"/><p className="text-xs text-slate-500">{title}</p><p className="mt-1 text-xl font-bold">{value}</p></section>;
+}
+function ExportCard({icon:Icon,title,description,action,onClick}:{icon:any;title:string;description:string;action:string;onClick:()=>void}) {
+  return <div className="rounded-xl border border-slate-200 p-4"><Icon className="mb-3 size-6 text-emerald-600"/><h3 className="font-semibold">{title}</h3><p className="mt-1 min-h-10 text-sm text-slate-500">{description}</p><button onClick={onClick} className="mt-4 w-full rounded-lg bg-[#0F172A] px-3 py-2 text-sm font-semibold text-white">{action}</button></div>;
+}
