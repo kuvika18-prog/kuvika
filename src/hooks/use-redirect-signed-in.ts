@@ -9,6 +9,6 @@ export function useRedirectSignedIn(): void {
   const navigate = useNavigate();
   useEffect(() => {
     if (!hydrated || !role) return;
-    void navigate({ to: role === "empresa" ? "/app/dashboard" : role === "contabilista" ? "/accountant/companies" : "/admin", replace: true });
+    void navigate({ to: role === "empresa" ? "/app/dashboard" : role === "contabilista" ? "/accountant" : "/admin", replace: true });
   }, [hydrated, role, navigate]);
 }
