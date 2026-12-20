@@ -88,7 +88,15 @@ function AdminPage() {
         supabase.from("subscriptions").select("id,subject_type,company_id,user_id,plan_id,status,expires_at,receipt_usage,manual_override,updated_at,planos(nome,code,audience)").order("updated_at", { ascending: false }),
         supabase.from("admin_audit_logs").select("id,actor_user_id,action,entity_type,entity_id,details,created_at").order("created_at", { ascending: false }).limit(100),
       ]);
-      for (const result of results) if (result.error) throw result.error;
+      const labels = [
+        "Empresas", "Planos", "Conexões WhatsApp", "Contabilistas",
+        "Blacklist de fraudes", "Pagamentos pendentes", "Comprovativos",
+        "Subscrições", "Auditoria administrativa",
+      ];
+      const failed = results
+        .map((result, index) => result.error ? `${labels[index]}: ${result.error.message}` : null)
+        .filter((message): message is string => Boolean(message));
+      if (failed.length) throw new Error(`Falha ao consultar dados administrativos — ${failed.join(" | ")}`);
       setCompanies((results[0].data ?? []) as CompanyRow[]);
       setPlans((results[1].data ?? []) as PlanRow[]);
       setSessions((results[2].data ?? []) as SessionRow[]);
