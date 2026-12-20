@@ -474,3 +474,7 @@ create index if not exists subscriptions_plan_id_idx on public.subscriptions(pla
 create index if not exists pgc_accounts_bank_account_idx on public.pgc_accounts(bank_account_id);
 create index if not exists kuvika_devices_user_idx on public.kuvika_devices(user_id);
 create index if not exists system_settings_updated_by_idx on public.system_settings(updated_by);
+
+-- Avoid duplicate permissive SELECT policies for authenticated plan readers.
+drop policy if exists planos_public_active_read on public.planos;
+create policy planos_public_active_read on public.planos for select to anon using(is_active);
