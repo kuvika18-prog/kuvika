@@ -15,9 +15,9 @@ export const Route = createFileRoute("/app/accountant")({
 });
 
 type LinkRow = {
-  id: string; accountant_user_id: string; status: "active" | "pending" | "revoked";
+  link_id: string; accountant_user_id: string; status: "active" | "pending" | "revoked";
   started_at: string; ended_at: string | null; revoked_reason: string | null;
-  linked_by: string | null; accountant_name?: string;
+  linked_by: string | null; accountant_name: string;
 };
 
 function CompanyAccountantPage() {
@@ -29,18 +29,9 @@ function CompanyAccountantPage() {
 
   const load = useCallback(async () => {
     if (!company?.id) return;
-    const { data, error } = await supabase.from("accountant_clients")
-      .select("id,accountant_user_id,status,started_at,ended_at,revoked_reason,linked_by")
-      .eq("company_id", company.id).order("started_at", { ascending: false });
+    const { data, error } = await supabase.rpc("get_company_accountant_history", { p_company_id: company.id });
     if (error) throw error;
-    const rows = (data ?? []) as LinkRow[];
-    const ids = [...new Set(rows.map((row) => row.accountant_user_id))];
-    const { data: profiles, error: profileError } = ids.length
-      ? await supabase.from("profiles").select("id,full_name,professional_name,office").in("id", ids)
-      : { data: [], error: null };
-    if (profileError) throw profileError;
-    const names = new Map((profiles ?? []).map((profile: any) => [profile.id, profile.professional_name || profile.full_name]));
-    setLinks(rows.map((row) => ({ ...row, accountant_name: names.get(row.accountant_user_id) ?? "Contabilista" })));
+    setLinks((data ?? []) as LinkRow[]);
   }, [company?.id]);
 
   useEffect(() => { void load().catch((e) => toast.error(e instanceof Error ? e.message : "Falha ao carregar histórico.")); }, [load]);
@@ -99,7 +90,7 @@ function CompanyAccountantPage() {
       <Panel>
         <PanelHeader title="Histórico de contabilistas" description="Os vínculos encerrados permanecem registados. Os documentos fechados durante cada vínculo continuam disponíveis para leitura ao respectivo contabilista." />
         <div className="divide-y">
-          {links.length ? links.map((item) => <div key={item.id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
+          {links.length ? links.map((item) => <div key={item.link_id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3"><History className="size-4 text-slate-500" /><div><p className="text-sm font-medium">{item.accountant_name}</p><p className="text-xs text-muted-foreground">Início: {new Date(item.started_at).toLocaleString("pt-AO")} · Fim: {item.ended_at ? new Date(item.ended_at).toLocaleString("pt-AO") : "Vínculo activo"}</p>{item.revoked_reason && <p className="mt-1 text-xs text-muted-foreground">Motivo: {item.revoked_reason}</p>}</div></div>
             <span className={item.status === "active" ? "rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700" : "rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600"}>{item.status === "active" ? "Activo" : item.status === "revoked" ? "Revogado" : "Pendente"}</span>
           </div>) : <p className="p-6 text-sm text-muted-foreground">Ainda não existe histórico de contabilistas para esta empresa.</p>}
