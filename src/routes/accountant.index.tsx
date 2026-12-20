@@ -302,6 +302,11 @@ function AccountantPortal() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) throw new Error("A sessão expirou. Entre novamente.");
+      const { data: previousRequest, error: previousError } = await supabase.from("solicitacoes_contabilista")
+        .select("id,status,enviado_em").eq("bank_transaction_id", tx.id).eq("contabilista_id", userId)
+        .in("status", ["pendente", "enviado"]).limit(1).maybeSingle();
+      if (previousError) throw previousError;
+      if (previousRequest) throw new Error("Já existe uma solicitação pendente ou enviada para este movimento. Consulte o histórico antes de repetir.");
       const { data: request, error } = await supabase.from("solicitacoes_contabilista").insert({
         company_id: tx.company_id, contabilista_id: userId, bank_transaction_id: tx.id,
         mensagem: requestText.trim(), status: "pendente", canal_solicitacao: "whatsapp"
@@ -366,7 +371,6 @@ function AccountantPortal() {
   }
   async function closeMonth() {
     if (!selectedCompany) return toast.error("Seleccione uma empresa antes de fechar o mês.");
-    const [year, month] = selectedMonth.split("-").map(Number);
     const periodStart = `${selectedMonth}-01`;
     setSaving(true);
     try {
