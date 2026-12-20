@@ -49,9 +49,9 @@ import { ACCOUNTANT_NAV, BUSINESS_NAV } from "./nav-config";
 
 type PortalRole = Exclude<UserRole, "super_admin">;
 
-const HOME: Record<PortalRole, "/app/dashboard" | "/accountant/companies"> = {
+const HOME: Record<PortalRole, "/app/dashboard" | "/accountant"> = {
   empresa: "/app/dashboard",
-  contabilista: "/accountant/companies",
+  contabilista: "/accountant",
 };
 
 const WHATSAPP_PILL: Record<WhatsAppStatus, { label: string; tone: Tone }> = {
