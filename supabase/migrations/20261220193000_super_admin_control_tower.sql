@@ -23,3 +23,15 @@ create or replace function public.kuvika_admin_dashboard_metrics() returns jsonb
 revoke all on function public.kuvika_admin_dashboard_metrics() from public,anon;
 grant execute on function public.kuvika_admin_dashboard_metrics() to authenticated;
 grant select,insert,update,delete on public.system_notifications,public.notification_reads to authenticated;
+
+alter table public.planos add column if not exists kursinha_product_id text;
+alter table public.planos add column if not exists max_clients integer;
+insert into public.system_settings(key,value,description,is_public)
+values ('free_offer_mode','{"mode":"volume","trial_days":30,"free_receipt_limit":15}'::jsonb,'Configuração global da oferta gratuita Kursinha',true)
+on conflict (key) do nothing;
+do $rt$ begin
+  if exists(select 1 from pg_publication where pubname='supabase_realtime')
+     and not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='system_notifications') then
+    alter publication supabase_realtime add table public.system_notifications;
+  end if;
+end $rt$;
