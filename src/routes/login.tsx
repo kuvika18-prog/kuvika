@@ -17,7 +17,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { useRedirectSignedIn } from "@/hooks/use-redirect-signed-in";
 import { authService } from "@/services";
 
 export const Route = createFileRoute("/login")({
@@ -41,7 +40,6 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 
 function LoginPage() {
-  useRedirectSignedIn();
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -96,7 +94,7 @@ function LoginPage() {
         </Field>
 
         <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-muted-foreground">A sessão é gerida com segurança pelo Supabase Auth.</span>
+          <span className="text-xs text-muted-foreground">Se já tiver outra conta activa neste navegador, introduza aqui as credenciais da conta que pretende utilizar.</span>
           <button
             type="button"
             className="text-sm font-medium text-foreground underline-offset-4 hover:underline"
