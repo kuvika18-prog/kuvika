@@ -21,7 +21,7 @@ type Transaction = {
 type Receipt = {
   id: string; company_id: string; bank_code: string | null; amount: number | null;
   transaction_at: string | null; received_at: string; status: string; reconciliation_status: string;
-  file_path: string | null; file_name: string | null; originator_name: string | null;
+  file_path: string | null; file_name: string | null; mime_type?: string | null; originator_name: string | null;
   reference: string | null; fraud_score: number | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean;
 };
 type Rule = { id: string; company_id: string; match_keyword: string; pgc_account_code: string; pgc_account_name: string; tax_type: string | null; is_active: boolean; priority: number };
@@ -207,7 +207,7 @@ function AccountantPortal() {
       }
       const [tx, rc, ru, an, rq, fp, ba, pg] = await Promise.all([
         supabase.from("bank_transactions").select("id,company_id,bank_code,transaction_at,sender_name,description,reference,amount,currency_code").in("company_id", companyIds).order("transaction_at", { ascending: false }).limit(1500),
-        supabase.from("receipts").select("id,company_id,bank_code,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,originator_name,reference,fraud_score,fiscal_nif,fiscal_invoice_number,is_archived,closing_id,is_extemporaneous,verified_at").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
+        supabase.from("receipts").select("id,company_id,bank_code,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,mime_type,originator_name,reference,fraud_score,fiscal_nif,fiscal_invoice_number,is_archived,closing_id,is_extemporaneous,verified_at").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
         supabase.from("pgc_classification_rules").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id).order("priority"),
         supabase.from("contabilista_lancamentos").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id),
         supabase.from("solicitacoes_contabilista").select("*").eq("contabilista_id", auth.user.id).order("created_at", { ascending: false }).limit(500),
@@ -238,6 +238,7 @@ function AccountantPortal() {
       .on("postgres_changes", { event: "*", schema: "public", table: "receipts" }, () => { void load(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => { void load(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients" }, () => { void load(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "bank_transactions" }, () => { void load(); })
       .on("postgres_changes", { event: "*", schema: "public", table: "subscriptions", filter: "user_id=eq." + userId }, () => { void load(); })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
@@ -453,6 +454,12 @@ function AccountantPortal() {
     if (!popup) return toast.error("Permita pop-ups para gerar o relatório PDF através da impressão do navegador.");
     popup.document.open(); popup.document.write(html); popup.document.close();
   }
+  async function goToUpgrade() {
+    const { data, error } = await supabase.from("planos").select("checkout_url").eq("code", upgradePlanCode).eq("audience", "contabilista").maybeSingle();
+    if (error) toast.error("Não foi possível consultar o checkout. A abrir a gestão de subscrição.");
+    window.location.assign(data?.checkout_url || "/app/settings?section=subscription&plan=" + upgradePlanCode);
+  }
+
   async function closeMonth() {
     if (!selectedCompany) return toast.error("Seleccione uma empresa antes de fechar o mês.");
     const periodStart = `${selectedMonth}-01`;
@@ -480,8 +487,8 @@ function AccountantPortal() {
   async function exportZip() {
     if (!featureAllowed("fiscal_zip", "Pacote Fiscal ZIP")) return;
     const zipFiles: Record<string, Uint8Array> = {};
-    const docs = monthReceipts.filter(r => r.file_path && r.file_path.toLowerCase().endsWith(".pdf"));
-    if (!docs.length) return toast.error("Não existem PDFs originais identificados neste mês.");
+    const docs = monthReceipts.filter(r => !!r.file_path);
+    if (!docs.length) return toast.error("Não existem comprovativos originais identificados neste mês.");
     setSaving(true);
     try {
       for (const receipt of docs) {
@@ -491,7 +498,9 @@ function AccountantPortal() {
         const amount = Number(receipt.amount ?? 0).toFixed(2) + "Kz";
         const name = (receipt.originator_name || "CLIENTE").normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,40) || "CLIENTE";
         const reference = (receipt.reference || receipt.id.slice(0,8)).normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,32) || receipt.id.slice(0,8);
-        zipFiles[date + "_" + amount + "_" + name + "_" + reference + ".pdf"] = new Uint8Array(await data.arrayBuffer());
+        const mime = (receipt.mime_type || "").toLowerCase();
+        const extension = mime.includes("pdf") ? "pdf" : mime.includes("png") ? "png" : mime.includes("webp") ? "webp" : mime.includes("jpeg") || mime.includes("jpg") ? "jpg" : (receipt.file_path.split(".").pop() || "bin").replace(/[^a-z0-9]/gi, "").toLowerCase();
+        zipFiles[date + "_" + amount + "_" + name + "_" + reference + "." + extension] = new Uint8Array(await data.arrayBuffer());
       }
       if (!Object.keys(zipFiles).length) throw new Error("Os PDFs existem, mas nenhum documento pôde ser descarregado com as permissões actuais.");
       const zipped = zipSync(zipFiles, { level: 6 });
@@ -550,7 +559,7 @@ function AccountantPortal() {
       {tab==="partner" && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Programa de parceria</h2><p className="mt-3 text-sm text-slate-500">Código exclusivo</p><p className="text-2xl font-bold tracking-wide">{profile?.referral_code || "Código não atribuído"}</p><p className="mt-2 break-all text-sm text-emerald-700">{profile?.referral_code ? "https://kuvika.online/register?ref="+profile.referral_code : "Solicite a atribuição do código ao suporte."}</p><div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-sm text-slate-500">Nível actual · {referralCount} empresas activas vinculadas</p><p className="mt-1 text-3xl font-bold text-emerald-600">{commissionRate}%</p><p className="text-sm font-semibold">{referralCount>=20?"Parceiro Embaixador":referralCount>=5?"Gabinete Certificado":"Parceiro Iniciante"}</p><p className="mt-2 text-xs text-slate-500">Escada indicativa: 20% (1–4), 25% (5–19), 30% (20+). O apuramento financeiro efectivo depende dos registos de comissão aprovados.</p></div><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Empresas indicadas</h3>{referrals.slice(0,20).map(r=><div key={r.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{r.referral_code} · {r.status}</span><b>{money(r.commission_amount)}</b></div>)}{!referrals.length&&<p className="mt-2 text-xs text-slate-500">Sem indicações registadas.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Extrato de comissões</h2><Metric title="Saldo de comissões não pagas" value={money(commissionBalance)} icon={Wallet}/><p className="mt-4 text-xs text-slate-500">IBAN de resgate: {profile?.payout_iban || "Não configurado"}</p><div className="mt-4 space-y-2">{commissions.slice(0,30).map(c=><div key={c.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{dateLabel(c.periodo)} · {c.status}</span><b>{money(c.valor_comissao)}</b></div>)}{!commissions.length&&<p className="py-4 text-sm text-slate-500">Ainda não existem comissões registadas.</p>}</div></section></div>}
       </div>
     </main>
-    {upgradeOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="accountant-upgrade-title"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Kuvika · Planos</p><h2 id="accountant-upgrade-title" className="mt-1 text-xl font-bold">Upgrade necessário</h2></div><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar">✕</button></div><p className="mt-3 text-sm text-slate-600">{upgradeReason}</p><div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="font-semibold">{upgradePlanCode==="accountant_enterprise"?"Gabinete Enterprise":"Gabinete Pro"}</p><p className="mt-1 text-sm text-slate-600">{upgradePlanCode==="accountant_enterprise"?"Até 50 empresas · colaboradores ilimitados · ferramentas avançadas":"Até 15 empresas · 4 colaboradores · Excel/ERP · ZIP · WhatsApp"}</p></div><div className="mt-5 flex flex-wrap justify-end gap-2"><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Agora não</button><button onClick={()=>{const url=subscription?.plan?.checkout_url;window.location.assign(url || "/app/settings?section=subscription&plan="+upgradePlanCode);}} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white">Continuar para upgrade</button></div><p className="mt-3 text-[11px] text-slate-500">O checkout Kursinha será aberto quando o URL estiver configurado no plano. Caso contrário, segue para a gestão de subscrição da Kuvika.</p></div></div>}
+    {upgradeOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="accountant-upgrade-title"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Kuvika · Planos</p><h2 id="accountant-upgrade-title" className="mt-1 text-xl font-bold">Upgrade necessário</h2></div><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar">✕</button></div><p className="mt-3 text-sm text-slate-600">{upgradeReason}</p><div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="font-semibold">{upgradePlanCode==="accountant_enterprise"?"Gabinete Enterprise":"Gabinete Pro"}</p><p className="mt-1 text-sm text-slate-600">{upgradePlanCode==="accountant_enterprise"?"Até 50 empresas · colaboradores ilimitados · ferramentas avançadas":"Até 15 empresas · 4 colaboradores · Excel/ERP · ZIP · WhatsApp"}</p></div><div className="mt-5 flex flex-wrap justify-end gap-2"><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Agora não</button><button onClick={()=>void goToUpgrade()} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white">Continuar para upgrade</button></div><p className="mt-3 text-[11px] text-slate-500">O checkout Kursinha será aberto quando o URL estiver configurado no plano. Caso contrário, segue para a gestão de subscrição da Kuvika.</p></div></div>}
   </div>;
 }
 
