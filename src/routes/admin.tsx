@@ -137,7 +137,18 @@ function AdminPage() {
       setDeleteConfirmEmail("");
       await load();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Não foi possível eliminar a conta.");
+      let message = error instanceof Error ? error.message : "Não foi possível eliminar a conta.";
+      const context = error && typeof error === "object" ? (error as { context?: Response }).context : undefined;
+      if (context && typeof context.clone === "function") {
+        try {
+          const payload = await context.clone().json() as { message?: string; blockers?: Record<string, number> };
+          if (payload.message) {
+            const details = Object.entries(payload.blockers ?? {}).map(([key, count]) => `${key}: ${count}`).join(" · ");
+            message = details ? `${payload.message} Dependências: ${details}` : payload.message;
+          }
+        } catch { /* keep the original error message */ }
+      }
+      toast.error(message);
     } finally {
       setDeleteBusy(false);
     }
