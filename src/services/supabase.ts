@@ -615,14 +615,13 @@ export const supabaseAccountantService: AccountantService = {
   async listCompanies(): Promise<AccountantCompany[]> {
     const userId = appStore.getState().session?.userId;
     if (!userId) return [];
-    const { data, error } = await supabase.from("company_members")
-      .select("role, companies!company_members_company_id_fkey!inner(id,trade_name,nif,sector,province)")
-      .eq("user_id", userId).eq("role", "accountant");
+    const { data, error } = await supabase.rpc("get_accountant_companies");
     if (error) throw error;
-    return (data ?? []).map((item: any): AccountantCompany => ({
-      id: item.companies.id, name: item.companies.trade_name, nif: item.companies.nif,
-      sector: item.companies.sector, province: item.companies.province,
-      movements: 0, progress: 0, status: "pendente", authorized: true,
+    return (data ?? []).map((company: any): AccountantCompany => ({
+      id: company.company_id, name: company.trade_name, nif: company.nif,
+      sector: company.sector, province: company.province,
+      movements: 0, progress: 0, status: company.can_operate ? "pendente" : "em_dia",
+      authorized: true, isCurrentAccountant: Boolean(company.can_operate),
     }));
   },
   async getMonthlyClose(companyId, year, month): Promise<MonthlyClose> {

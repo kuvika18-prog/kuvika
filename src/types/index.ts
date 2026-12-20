@@ -193,6 +193,8 @@ export interface AccountantCompany {
   status: "em_dia" | "em_curso" | "pendente";
   /** O contabilista só vê empresas que o autorizaram. */
   authorized: boolean;
+  /** True only while the company has an active operational link to this accountant. */
+  isCurrentAccountant?: boolean;
 }
 
 export interface MonthlyTransaction {
