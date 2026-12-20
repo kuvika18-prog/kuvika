@@ -131,7 +131,7 @@ function AccountantPortal() {
   const [requestText, setRequestText] = useState("Para concluirmos a conciliação deste movimento, solicitamos o envio da factura ou documento equivalente e do NIF do emitente. Obrigado.");
   const [requestPhone, setRequestPhone] = useState("");
 
-  const selectedCompany = companies.find(c => c.id === selectedCompanyId) ?? companies[0];
+  const selectedCompany = selectedCompanyId === "all" ? undefined : companies.find(c => c.id === selectedCompanyId) ?? companies[0];
   const activeCompanyIds = useMemo(() => new Set(companies.map(c => c.id)), [companies]);
 
   const load = useCallback(async () => {
@@ -154,7 +154,7 @@ function AccountantPortal() {
       const linked = (memberships ?? []).map((m: any) => m.companies).filter(Boolean) as Company[];
       setCompanies(linked);
       const companyIds = linked.map(c => c.id);
-      const nextSelected = companyIds.includes(selectedCompanyId) ? selectedCompanyId : (companyIds[0] ?? "");
+      const nextSelected = selectedCompanyId === "all" || companyIds.includes(selectedCompanyId) ? selectedCompanyId : (companyIds[0] ?? "");
       setSelectedCompanyId(nextSelected);
       if (!companyIds.length) {
         setTransactions([]); setReceipts([]); setRules([]); setAnnotations([]); setRequests([]);
@@ -217,9 +217,9 @@ function AccountantPortal() {
 
   const monthStart = new Date(selectedMonth + "-01T00:00:00");
   const monthEnd = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 1);
-  const monthTransactions = transactions.filter(t => t.company_id === selectedCompany?.id && new Date(t.transaction_at) >= monthStart && new Date(t.transaction_at) < monthEnd);
-  const monthReceipts = receipts.filter(r => r.company_id === selectedCompany?.id && new Date(r.transaction_at ?? r.received_at) >= monthStart && new Date(r.transaction_at ?? r.received_at) < monthEnd);
-  const validatedReceipts = receipts.filter(r => r.company_id === selectedCompany?.id && r.status === "aprovado");
+  const monthTransactions = transactions.filter(t => (selectedCompanyId === "all" || t.company_id === selectedCompany?.id) && new Date(t.transaction_at) >= monthStart && new Date(t.transaction_at) < monthEnd);
+  const monthReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && new Date(r.transaction_at ?? r.received_at) >= monthStart && new Date(r.transaction_at ?? r.received_at) < monthEnd);
+  const validatedReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && r.status === "aprovado");
   const monthValidated = monthReceipts.filter(r => r.status === "aprovado");
   const monthTotal = monthValidated.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
   const monthFraud = monthReceipts.filter(r => r.status === "fraude" || Number(r.fraud_score ?? 0) >= 80).length;
@@ -366,7 +366,7 @@ function AccountantPortal() {
       "Data Movimento": dateLabel(t.transaction_at),
       "Descrição": t.description ?? "",
       "Cliente/Ordenante": t.sender_name ?? matchedReceipt?.originator_name ?? "",
-      "NIF": selectedCompany?.nif ?? "",
+      "NIF": companies.find(company => company.id === t.company_id)?.nif ?? "",
       "Banco/Conta PGC": [t.bank_code, a?.pgc_account_code, a?.pgc_account_name].filter(Boolean).join(" · "),
       "Valor Kz": Number(t.amount),
       "Referência": t.reference ?? t.id,
