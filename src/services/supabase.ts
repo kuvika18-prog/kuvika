@@ -615,15 +615,27 @@ export const supabaseAccountantService: AccountantService = {
   async listCompanies(): Promise<AccountantCompany[]> {
     const userId = appStore.getState().session?.userId;
     if (!userId) return [];
-    const { data, error } = await supabase.from("company_members")
-      .select("role, companies!company_members_company_id_fkey!inner(id,trade_name,nif,sector,province)")
-      .eq("user_id", userId).eq("role", "accountant");
-    if (error) throw error;
-    return (data ?? []).map((item: any): AccountantCompany => ({
-      id: item.companies.id, name: item.companies.trade_name, nif: item.companies.nif,
-      sector: item.companies.sector, province: item.companies.province,
-      movements: 0, progress: 0, status: "pendente", authorized: true,
-    }));
+    const [{ data: links, error: linksError }, { data: legacy, error: legacyError }] = await Promise.all([
+      supabase.from("accountant_clients")
+        .select("company_id,companies!accountant_clients_company_id_fkey!inner(id,trade_name,nif,sector,province)")
+        .eq("accountant_user_id", userId).eq("status", "active"),
+      supabase.from("company_members")
+        .select("role, companies!company_members_company_id_fkey!inner(id,trade_name,nif,sector,province)")
+        .eq("user_id", userId).eq("role", "accountant").eq("link_status", "ativo"),
+    ]);
+    if (linksError) throw linksError;
+    if (legacyError) throw legacyError;
+    const byId = new Map<string, AccountantCompany>();
+    for (const item of [...(links ?? []).map((row: any) => ({ companies: row.companies })), ...(legacy ?? [])] as any[]) {
+      const company = item.companies;
+      if (!company || byId.has(company.id)) continue;
+      byId.set(company.id, {
+        id: company.id, name: company.trade_name, nif: company.nif,
+        sector: company.sector, province: company.province,
+        movements: 0, progress: 0, status: "pendente", authorized: true,
+      });
+    }
+    return [...byId.values()];
   },
   async getMonthlyClose(companyId, year, month): Promise<MonthlyClose> {
     const company = (await this.listCompanies()).find((item) => item.id === companyId);
