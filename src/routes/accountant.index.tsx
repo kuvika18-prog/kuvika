@@ -46,7 +46,9 @@ function obligationDate(kind: "retencao" | "industrial_geral" | "industrial_simp
     return lastBusinessDayOnOrBefore(new Date(now.getFullYear(), now.getMonth() + 2, 0));
   }
   const month = kind === "industrial_geral" ? 4 : 3;
-  return lastBusinessDayOnOrBefore(new Date(now.getFullYear(), month + 1, 0));
+  let due = lastBusinessDayOnOrBefore(new Date(now.getFullYear(), month + 1, 0));
+  if (now > due) due = lastBusinessDayOnOrBefore(new Date(now.getFullYear() + 1, month + 1, 0));
+  return due;
 }
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
