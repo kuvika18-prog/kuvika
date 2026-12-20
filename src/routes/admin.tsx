@@ -143,6 +143,7 @@ function AdminPage() {
     }
   }
   async function command(session: SessionRow, action: "reconnect" | "reset") {
+    if (action === "reset" && !window.confirm("Isto vai desligar o WhatsApp e remover as credenciais guardadas. A empresa terá de emparelhar novamente. Continuar?")) return;
     try {
       const { data: { session: authSession } } = await supabase.auth.getSession();
       if (!authSession?.access_token) throw new Error("A sessão expirou. Entre novamente.");
