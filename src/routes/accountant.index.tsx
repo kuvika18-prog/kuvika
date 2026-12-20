@@ -70,7 +70,7 @@ function excelColumn(index: number) {
   return out;
 }
 function makeXlsx(rows: Record<string, unknown>[]) {
-  const headers = Object.keys(rows[0] ?? { Data: "", "Conta PGC": "", "Descrição/Ordenante": "", "Valor Bruto": "", "Retenção 6.5%": "", "Valor Líquido": "", "Nº Transação": "", Banco: "" });
+  const headers = Object.keys(rows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
   const matrix = [headers, ...rows.map(row => headers.map(header => row[header]))];
   const sheetRows = matrix.map((row, ri) => {
     const cells = row.map((value, ci) => {
@@ -289,16 +289,16 @@ function AccountantPortal() {
 
   const exportRows = monthTransactions.map(t => {
     const a = annotations.find(x => x.bank_transaction_id === t.id);
-    const amount = Number(t.amount);
+    const matchedReceipt = receipts.find(r => r.company_id === t.company_id && r.reference && r.reference === t.reference);
     return {
-      "Data": dateLabel(t.transaction_at),
-      "Conta PGC": a?.pgc_account_code ?? "",
-      "Descrição/Ordenante": [t.description, t.sender_name].filter(Boolean).join(" · "),
-      "Valor Bruto": a?.valor_bruto ?? amount,
-      "Retenção 6.5%": a?.retencao_valor ?? 0,
-      "Valor Líquido": a?.valor_liquido ?? amount,
-      "Nº Transação": t.reference ?? t.id,
-      "Banco": t.bank_code
+      "Data Movimento": dateLabel(t.transaction_at),
+      "Descrição": t.description ?? "",
+      "Cliente/Ordenante": t.sender_name ?? matchedReceipt?.originator_name ?? "",
+      "NIF": selectedCompany?.nif ?? "",
+      "Banco/Conta PGC": [t.bank_code, a?.pgc_account_code, a?.pgc_account_name].filter(Boolean).join(" · "),
+      "Valor Kz": Number(t.amount),
+      "Referência": t.reference ?? t.id,
+      "Status": matchedReceipt?.status ?? "Por conciliar"
     };
   });
 
@@ -308,7 +308,7 @@ function AccountantPortal() {
     downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-erp-" + selectedMonth + ".xlsx");
   }
   function exportCsv() {
-    const headers = Object.keys(exportRows[0] ?? { Data: "", "Conta PGC": "", "Descrição/Ordenante": "", "Valor Bruto": "", "Retenção 6.5%": "", "Valor Líquido": "", "Nº Transação": "", Banco: "" });
+    const headers = Object.keys(exportRows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
     const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r\n");
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
   }
@@ -333,9 +333,10 @@ function AccountantPortal() {
         const { data, error } = await supabase.storage.from("kuvika-receipts").download(receipt.file_path!);
         if (error) { console.warn("Documento não acessível:", receipt.id, error.message); continue; }
         const date = (receipt.transaction_at ?? receipt.received_at).slice(0,10);
-        const amount = Number(receipt.amount ?? 0).toFixed(2).replace(".", "-");
-        const name = (receipt.originator_name || "ORDENANTE").replace(/[^\p{L}\p{N}-]+/gu, "_").slice(0,40);
-        zipFiles[date + "_" + amount + "-Kz_" + name + ".pdf"] = new Uint8Array(await data.arrayBuffer());
+        const amount = Number(receipt.amount ?? 0).toFixed(2) + "Kz";
+        const name = (receipt.originator_name || "CLIENTE").normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,40) || "CLIENTE";
+        const reference = (receipt.reference || receipt.id.slice(0,8)).normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,32) || receipt.id.slice(0,8);
+        zipFiles[date + "_" + amount + "_" + name + "_" + reference + ".pdf"] = new Uint8Array(await data.arrayBuffer());
       }
       if (!Object.keys(zipFiles).length) throw new Error("Os PDFs existem, mas nenhum documento pôde ser descarregado com as permissões actuais.");
       const zipped = zipSync(zipFiles, { level: 6 });
