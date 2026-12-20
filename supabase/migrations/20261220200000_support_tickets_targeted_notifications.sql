@@ -39,6 +39,17 @@ begin
   using ((select private.is_super_admin())) with check ((select private.is_super_admin()));
  end if;
 end $$;
-drop policy if exists system_notifications_company_members_read on public.system_notifications;
-create policy system_notifications_company_members_read on public.system_notifications for select to authenticated
-using (is_published=true and (expires_at is null or expires_at>now()) and target_company_id is not null and exists(select 1 from public.company_members m where m.company_id=system_notifications.target_company_id and m.user_id=(select auth.uid()) and m.link_status='ativo'));
+drop policy if exists system_notifications_recipient_read on public.system_notifications;
+create policy system_notifications_recipient_read on public.system_notifications for select to authenticated
+using (
+ is_published=true and (expires_at is null or expires_at>now()) and (
+  target_user_id=(select auth.uid())
+  or (target_company_id is not null and (
+    exists(select 1 from public.companies c where c.id=system_notifications.target_company_id and c.owner_user_id=(select auth.uid()))
+    or exists(select 1 from public.company_members m where m.company_id=system_notifications.target_company_id and m.user_id=(select auth.uid()) and m.link_status='ativo')
+  ))
+  or (target_user_id is null and target_company_id is null and audience='all' and exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.role in ('empresa','contabilista')))
+  or (target_user_id is null and target_company_id is null and audience='companies' and exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.role='empresa'))
+  or (target_user_id is null and target_company_id is null and audience='accountants' and exists(select 1 from public.profiles p where p.id=(select auth.uid()) and p.role='contabilista'))
+ )
+);
