@@ -33,6 +33,7 @@ end;
 $function$;
 
 drop trigger if exists set_accountant_referral_code on public.profiles;
+drop trigger if exists trg_set_accountant_referral_code on public.profiles;
 create trigger set_accountant_referral_code
 before insert or update of role, accountant_code, referral_code on public.profiles
 for each row execute function public.set_accountant_referral_code();
