@@ -324,7 +324,13 @@ function SupportButton({ portal, user, companyId }: { portal: PortalRole; user: 
     const { data, error } = await supabase.from("support_tickets").select("id,subject,status,created_at,admin_response").eq("requester_user_id", user.id).order("created_at", { ascending: false }).limit(8);
     if (!error) setTickets(data ?? []);
   };
-  useEffect(() => { void loadTickets(); }, [user.id]);
+  useEffect(() => {
+    void loadTickets();
+    const channel = supabase.channel("support-tickets-" + user.id)
+      .on("postgres_changes", { event: "*", schema: "public", table: "support_tickets", filter: "requester_user_id=eq." + user.id }, () => { void loadTickets(); })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [user.id]);
   const submit = async () => {
     if (subject.trim().length < 4 || message.trim().length < 10) {
       toast.error("Indique um assunto e descreva o pedido com pelo menos 10 caracteres.");
