@@ -109,35 +109,42 @@ function AdminPage() {
         supabase.from("system_settings").select("value").eq("key", "free_offer_mode").maybeSingle(),
         supabase.from("system_settings").select("value").eq("key", "maintenance_mode").maybeSingle(),
       ]);
-      const labels = [
-        "Empresas", "Planos", "Conexões WhatsApp", "Contabilistas",
-        "Blacklist de fraudes", "Pagamentos pendentes", "Comprovativos",
-        "Subscrições", "Auditoria administrativa", "Métricas", "Notificações", "Comprovativos", "Dispositivos", "Comissões", "Oferta grátis", "Manutenção",
-      ];
-      const failed = results
-        .map((result, index) => result.error ? `${labels[index]}: ${result.error.message}` : null)
-        .filter((message): message is string => Boolean(message));
-      if (failed.length) throw new Error(`Falha ao consultar dados administrativos — ${failed.join(" | ")}`);
-      setCompanies((results[0].data ?? []) as CompanyRow[]);
-      setPlans((results[1].data ?? []) as PlanRow[]);
-      setSessions((results[2].data ?? []) as SessionRow[]);
-      setAccountants(results[3].data ?? []);
-      setFrauds(results[4].data ?? []);
-      setPayments(results[5].data ?? []);
-      const receiptRows = results[6].data ?? [];
-      setSubscriptions(results[7].data ?? []);
-      setAuditLogs(results[8].data ?? []);
-      setMetrics(results[9].data ?? null);
-      setNotificationRows(results[10].data ?? []);
-      setReceiptRows(results[11].data ?? []);
-      setDeviceRows(results[12].data ?? []);
-      setCommissionRows(results[13].data ?? []);
-      const offer = (results[14].data as any)?.value ?? {};
+      // Cada módulo é independente: uma consulta opcional não bloqueia todo o painel.
+      const labels = ["Empresas","Planos","Conexões WhatsApp","Contabilistas","Blacklist de fraudes","Pagamentos pendentes","Comprovativos","Subscrições","Auditoria administrativa","Métricas","Notificações","Feed de comprovativos","Dispositivos","Comissões","Oferta grátis","Manutenção"];
+      const failed = results.map((result, index) => result.error ? labels[index] + ": " + result.error.message : null).filter((message): message is string => Boolean(message));
+      const dataAt = (index: number): any => {
+        const result = results[index] as any;
+        return result?.error ? null : result?.data;
+      };
+      if (failed.length) {
+        console.error("[Super Admin] Consultas com falha:", failed);
+        toast.warning("Alguns módulos não carregaram: " + failed.join(" · "));
+      }
+      setCompanies((dataAt(0) ?? []) as CompanyRow[]);
+      setPlans((dataAt(1) ?? []) as PlanRow[]);
+      setSessions((dataAt(2) ?? []) as SessionRow[]);
+      setAccountants(dataAt(3) ?? []);
+      setFrauds(dataAt(4) ?? []);
+      setPayments(dataAt(5) ?? []);
+      const loadedReceipts = dataAt(6) ?? [];
+      setSubscriptions(dataAt(7) ?? []);
+      setAuditLogs(dataAt(8) ?? []);
+      setMetrics(dataAt(9) ?? null);
+      setNotificationRows(dataAt(10) ?? []);
+      setReceiptRows(dataAt(11) ?? []);
+      setDeviceRows(dataAt(12) ?? []);
+      setCommissionRows(dataAt(13) ?? []);
+      const offer = dataAt(14)?.value ?? {};
       setOfferMode(offer.mode === "days" ? "days" : "volume");
       setTrialDays(String(offer.trial_days ?? 30));
       setFreeReceiptLimit(String(offer.free_receipt_limit ?? 15));
-      setMaintenance(Boolean((results[15].data as any)?.value?.enabled));
-      setReceiptStats({ total: receiptRows.length, approved: receiptRows.filter((r: any) => r.status === "aprovado").length, fraud: receiptRows.filter((r: any) => r.status === "fraude").length, pending: receiptRows.filter((r: any) => !["aprovado", "fraude"].includes(r.status)).length });
+      setMaintenance(Boolean(dataAt(15)?.value?.enabled));
+      setReceiptStats({
+        total: loadedReceipts.length,
+        approved: loadedReceipts.filter((r: any) => ["aprovado","approved","validado","validated"].includes(String(r.status).toLowerCase())).length,
+        fraud: loadedReceipts.filter((r: any) => ["fraude","fraud","blocked"].includes(String(r.status).toLowerCase())).length,
+        pending: loadedReceipts.filter((r: any) => !["aprovado","approved","validado","validated","fraude","fraud","blocked"].includes(String(r.status).toLowerCase())).length,
+      });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Falha ao carregar dados administrativos.");
     } finally { setLoading(false); }
@@ -145,8 +152,8 @@ function AdminPage() {
 
   useEffect(() => { if (role === "super_admin") void load(); }, [role]);
 
-  const activeCompanies = useMemo(() => companies.filter((c) => c.subscription_status === "ativo").length, [companies]);
-  const trialCompanies = useMemo(() => companies.filter((c) => c.subscription_status === "trial").length, [companies]);
+  const activeCompanies = useMemo(() => companies.filter((c) => ["ativo", "active"].includes(String(c.subscription_status).toLowerCase())).length, [companies]);
+  const trialCompanies = useMemo(() => companies.filter((c) => String(c.subscription_status).toLowerCase() === "trial").length, [companies]);
 
   async function changeSubscription(subjectType: "company" | "accountant", subjectId: string, planId: string | null, status: string | null, days: number | null, reason: string) {
     const { error } = await supabase.rpc("kuvika_admin_update_subscription", {
