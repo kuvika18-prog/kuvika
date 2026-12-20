@@ -213,20 +213,50 @@ select
 from public.companies c
 on conflict (company_id) where subject_type = 'company' do nothing;
 
--- RLS: garantir leitura do próprio perfil. Não permitir que o cliente atribua
--- a si próprio role=super_admin/is_active/is_super_admin.
+-- RLS: o utilizador pode actualizar os seus dados de apresentação, mas não
+-- pode alterar role/is_active/is_super_admin. O Super Admin mantém a política
+-- administrativa existente (super_admin_full_access).
+create or replace function private.kuvika_profile_update_guard(
+  p_user_id uuid,
+  p_role text,
+  p_is_active boolean,
+  p_is_super_admin boolean
+)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  v_current record;
+begin
+  if (select auth.uid()) is null then return false; end if;
+  if private.kuvika_is_super_admin() then return true; end if;
+  if p_user_id <> (select auth.uid()) then return false; end if;
+
+  select p.role, p.is_active, p.is_super_admin
+    into v_current
+  from public.profiles p
+  where p.id = p_user_id;
+
+  return found
+    and p_role = v_current.role
+    and p_is_active = v_current.is_active
+    and p_is_super_admin = v_current.is_super_admin;
+end;
+$function$;
+
+revoke all on function private.kuvika_profile_update_guard(uuid,text,boolean,boolean) from public, anon;
+grant execute on function private.kuvika_profile_update_guard(uuid,text,boolean,boolean) to authenticated;
+
 alter table public.profiles enable row level security;
 drop policy if exists profiles_self_update_safe on public.profiles;
 create policy profiles_self_update_safe
 on public.profiles
 for update to authenticated
 using (id = (select auth.uid()))
-with check (id = (select auth.uid()));
-
--- Colunas de autorização são protegidas também ao nível de privilégios SQL.
-revoke update on table public.profiles from anon, authenticated;
-grant update (full_name, phone, professional_name, office, ocpca_number, payout_iban, avatar_url, updated_at)
-on table public.profiles to authenticated;
+with check (private.kuvika_profile_update_guard(id, role, is_active, is_super_admin));
 
 -- Acesso a empresas permanece limitado pelas políticas owner/member/admin já existentes.
 alter table public.companies enable row level security;
