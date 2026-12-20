@@ -382,15 +382,6 @@ function AccountantPortal() {
   const referralCount = companies.length;
   const commissionRate = referralCount >= 20 ? 30 : referralCount >= 5 ? 25 : 20;
   const commissionBalance = commissions.filter(c => c.status !== "pago").reduce((sum,c) => sum + Number(c.valor_comissao ?? 0), 0);
-  const tabs: { id: Tab; label: string; icon: any }[] = [
-    { id:"fiscal",label:"Painel Fiscal & AGT",icon:CalendarClock },
-    { id:"companies",label:"Empresas & PGC",icon:Building2 },
-    { id:"reconciliation",label:"Conciliação & Retenção",icon:Landmark },
-    { id:"requests",label:"Pendências & Cobrança",icon:MessageCircle },
-    { id:"reports",label:"Fecho & Relatórios",icon:FileSpreadsheet },
-    { id:"partner",label:"Parceria & Comissões",icon:Handshake }
-  ];
-
   if (loading) return <div className="min-h-[70vh] grid place-items-center text-slate-500"><Loader2 className="mr-2 inline size-5 animate-spin"/> A carregar o Portal do Contabilista…</div>;
 
   return <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
