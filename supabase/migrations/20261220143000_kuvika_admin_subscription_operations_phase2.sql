@@ -2,7 +2,7 @@
 create or replace function private.kuvika_admin_update_subscription(
  p_subject_type text, p_subject_id uuid, p_plan_id uuid default null,
  p_status text default null, p_days integer default null, p_reason text default null,
- p_is_founder boolean default false, p_founder_price numeric default null
+ p_is_founder boolean default null, p_founder_price numeric default null
 ) returns jsonb
 language plpgsql security definer set search_path=''
 as $$
@@ -37,8 +37,8 @@ begin
  new_expiry:=case when p_days is null then sub_row.expires_at else greatest(coalesce(sub_row.expires_at,now()),now())+make_interval(days=>p_days) end;
  update public.subscriptions set plan_id=coalesce(p_plan_id,plan_id),status=coalesce(p_status,status),expires_at=new_expiry,
   manual_override=true,manual_override_reason=coalesce(nullif(trim(p_reason),''),manual_override_reason),
-  is_founder_customer=p_is_founder,
-  founder_price_aoa=case when p_is_founder then p_founder_price else founder_price_aoa end
+  is_founder_customer=coalesce(p_is_founder,is_founder_customer),
+  founder_price_aoa=case when p_is_founder is true then p_founder_price else founder_price_aoa end
  where id=sub_row.id;
  if p_subject_type='company' then
   update public.companies set plan_id=coalesce(p_plan_id,plan_id),
