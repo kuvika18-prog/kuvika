@@ -221,12 +221,7 @@ create policy profiles_self_update_safe
 on public.profiles
 for update to authenticated
 using (id = (select auth.uid()))
-with check (
-  id = (select auth.uid())
-  and role = (select p.role from public.profiles p where p.id = (select auth.uid()))
-  and is_active = (select p.is_active from public.profiles p where p.id = (select auth.uid()))
-  and is_super_admin = (select p.is_super_admin from public.profiles p where p.id = (select auth.uid()))
-);
+with check (id = (select auth.uid()));
 
 -- Colunas de autorização são protegidas também ao nível de privilégios SQL.
 revoke update on table public.profiles from anon, authenticated;
