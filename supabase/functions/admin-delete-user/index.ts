@@ -66,19 +66,45 @@ Deno.serve(async (req: Request) => {
       return respond({ error: "EMAIL_CONFIRMATION_MISMATCH" }, 400);
     }
 
+    // Protect every profile foreign-key reference, not only the first set of
+    // accounting tables. The referenced records must be transferred or explicitly
+    // archived before a hard delete can be considered.
     const checks = [
-      ["companies_owned", "companies", "owner_user_id"],
-      ["accountant_invites_created", "accountant_invites", "created_by"],
-      ["accountant_commissions", "comissoes_contabilistas", "contabilista_id"],
-      ["company_fiscal_profiles", "company_fiscal_profiles", "contabilista_id"],
-      ["accountant_entries", "contabilista_lancamentos", "contabilista_id"],
-      ["commission_payouts", "pagamentos_comissoes", "contabilista_id"],
-      ["accountant_requests", "solicitacoes_contabilista", "contabilista_id"],
+      ["companies_owned", "companies", "owner_user_id", "id"],
+      ["accountant_invites_created", "accountant_invites", "created_by", "id"],
+      ["accountant_commissions", "comissoes_contabilistas", "contabilista_id", "id"],
+      ["company_fiscal_profiles", "company_fiscal_profiles", "contabilista_id", "id"],
+      ["accountant_entries", "contabilista_lancamentos", "contabilista_id", "id"],
+      ["commission_payouts", "pagamentos_comissoes", "contabilista_id", "id"],
+      ["accountant_requests", "solicitacoes_contabilista", "contabilista_id", "id"],
+      ["accountant_clients", "accountant_clients", "accountant_user_id", "id"],
+      ["accountant_clients_linked_by", "accountant_clients", "linked_by", "id"],
+      ["accountant_referrals", "accountant_referrals", "accountant_user_id", "id"],
+      ["accountant_profile", "accountants", "profile_id", "profile_id"],
+      ["company_memberships", "company_members", "user_id", "id"],
+      ["company_invites_created", "company_members", "invited_by", "id"],
+      ["pgc_accounts", "pgc_accounts", "accountant_user_id", "id"],
+      ["pgc_classification_rules", "pgc_classification_rules", "contabilista_id", "id"],
+      ["subscriptions", "subscriptions", "user_id", "id"],
+      ["registered_devices", "kuvika_devices", "user_id", "id"],
+      ["bank_statements_uploaded", "bank_statements", "uploaded_by", "id"],
+      ["receipts_verified", "receipts", "verified_by", "id"],
+      ["reconciliations_matched", "reconciliations", "matched_by_user_id", "id"],
+      ["audit_logs", "audit_logs", "actor_user_id", "id"],
+      ["admin_audit_logs", "admin_audit_logs", "actor_user_id", "id"],
+      ["global_notices_created", "avisos_globais", "created_by", "id"],
+      ["fraud_records_created", "blacklist_fraudes", "created_by", "id"],
+      ["subscription_payments_reviewed", "pagamentos_assinaturas", "reviewed_by", "id"],
+      ["commission_payments_registered", "pagamentos_comissoes", "registado_por", "id"],
+      ["system_settings_updated", "system_settings", "updated_by", "key"],
     ] as const;
 
     const blockers: Record<string, number> = {};
-    for (const [key, table, column] of checks) {
-      const { count, error } = await adminClient.from(table).select("id", { count: "exact", head: true }).eq(column, targetUserId);
+    for (const [key, table, column, primaryKey] of checks) {
+      const { count, error } = await adminClient
+        .from(table)
+        .select(primaryKey, { count: "exact", head: true })
+        .eq(column, targetUserId);
       if (error) throw error;
       if ((count ?? 0) > 0) blockers[key] = count ?? 0;
     }

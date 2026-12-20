@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { strToU8, zipSync } from "fflate";
 
+const API_BASE_URL = ((import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\/$/, "");
+
 type Tab = "fiscal" | "companies" | "reconciliation" | "requests" | "reports" | "partner";
 type Company = { id: string; trade_name: string; nif: string; owner_user_id: string };
 type Transaction = {
@@ -70,7 +72,7 @@ function excelColumn(index: number) {
   return out;
 }
 function makeXlsx(rows: Record<string, unknown>[]) {
-  const headers = Object.keys(rows[0] ?? { Data: "", "Conta PGC": "", "Descrição/Ordenante": "", "Valor Bruto": "", "Retenção 6.5%": "", "Valor Líquido": "", "Nº Transação": "", Banco: "" });
+  const headers = Object.keys(rows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
   const matrix = [headers, ...rows.map(row => headers.map(header => row[header]))];
   const sheetRows = matrix.map((row, ri) => {
     const cells = row.map((value, ci) => {
@@ -121,7 +123,8 @@ function AccountantPortal() {
   const [regime, setRegime] = useState("regime_geral");
   const [limit, setLimit] = useState("");
   const [search, setSearch] = useState("");
-  const [requestText, setRequestText] = useState("Solicitamos o envio do comprovativo/documento justificativo em falta para concluirmos a conciliação contabilística.");
+  const [requestText, setRequestText] = useState("Para concluirmos a conciliação deste movimento, solicitamos o envio da factura ou documento equivalente e do NIF do emitente. Obrigado.");
+  const [requestPhone, setRequestPhone] = useState("");
 
   const selectedCompany = companies.find(c => c.id === selectedCompanyId) ?? companies[0];
   const activeCompanyIds = useMemo(() => new Set(companies.map(c => c.id)), [companies]);
@@ -274,31 +277,49 @@ function AccountantPortal() {
 
   async function requestJustification(tx: Transaction) {
     if (!requestText.trim()) return toast.error("Escreva a mensagem de solicitação.");
+    if (!/^\+?[0-9\s().-]{9,24}$/.test(requestPhone.trim())) return toast.error("Indique o número WhatsApp do cliente com indicativo internacional.");
     setSaving(true);
     try {
-      const { error } = await supabase.from("solicitacoes_contabilista").insert({
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error("A sessão expirou. Entre novamente.");
+      const { data: request, error } = await supabase.from("solicitacoes_contabilista").insert({
         company_id: tx.company_id, contabilista_id: userId, bank_transaction_id: tx.id,
-        mensagem: requestText.trim(), status: "pendente", canal_solicitacao: "painel"
-      });
+        mensagem: requestText.trim(), status: "pendente", canal_solicitacao: "whatsapp"
+      }).select("id").single();
       if (error) throw error;
-      toast.success("Solicitação registada no painel da empresa. O envio WhatsApp depende da integração Baileys.");
+      const response = await fetch(`${API_BASE_URL}/api/accountant/whatsapp/${encodeURIComponent(tx.company_id)}/message`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          requestId: request.id,
+          phoneNumber: requestPhone.trim(),
+          message: `${requestText.trim()}\n\nMovimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência: ${tx.reference || tx.id}`
+        })
+      });
+      const result = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) {
+        const reason = result.error ?? `Falha no motor WhatsApp (HTTP ${response.status}).`;
+        throw new Error(reason + " O pedido ficou registado e a falha será apresentada no histórico.");
+      }
+      toast.success("Pedido de factura e NIF enviado por WhatsApp e registado no histórico.");
       await load();
-    } catch (e) { toast.error(e instanceof Error ? e.message : "Falha ao registar solicitação."); }
-    finally { setSaving(false); }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao enviar solicitação.");
+    } finally { setSaving(false); }
   }
 
   const exportRows = monthTransactions.map(t => {
     const a = annotations.find(x => x.bank_transaction_id === t.id);
-    const amount = Number(t.amount);
+    const matchedReceipt = receipts.find(r => r.company_id === t.company_id && r.reference && r.reference === t.reference);
     return {
-      "Data": dateLabel(t.transaction_at),
-      "Conta PGC": a?.pgc_account_code ?? "",
-      "Descrição/Ordenante": [t.description, t.sender_name].filter(Boolean).join(" · "),
-      "Valor Bruto": a?.valor_bruto ?? amount,
-      "Retenção 6.5%": a?.retencao_valor ?? 0,
-      "Valor Líquido": a?.valor_liquido ?? amount,
-      "Nº Transação": t.reference ?? t.id,
-      "Banco": t.bank_code
+      "Data Movimento": dateLabel(t.transaction_at),
+      "Descrição": t.description ?? "",
+      "Cliente/Ordenante": t.sender_name ?? matchedReceipt?.originator_name ?? "",
+      "NIF": selectedCompany?.nif ?? "",
+      "Banco/Conta PGC": [t.bank_code, a?.pgc_account_code, a?.pgc_account_name].filter(Boolean).join(" · "),
+      "Valor Kz": Number(t.amount),
+      "Referência": t.reference ?? t.id,
+      "Status": matchedReceipt?.status ?? "Por conciliar"
     };
   });
 
@@ -308,7 +329,7 @@ function AccountantPortal() {
     downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-erp-" + selectedMonth + ".xlsx");
   }
   function exportCsv() {
-    const headers = Object.keys(exportRows[0] ?? { Data: "", "Conta PGC": "", "Descrição/Ordenante": "", "Valor Bruto": "", "Retenção 6.5%": "", "Valor Líquido": "", "Nº Transação": "", Banco: "" });
+    const headers = Object.keys(exportRows[0] ?? { "Data Movimento": "", "Descrição": "", "Cliente/Ordenante": "", "NIF": "", "Banco/Conta PGC": "", "Valor Kz": 0, "Referência": "", "Status": "" });
     const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r\n");
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
   }
@@ -333,9 +354,10 @@ function AccountantPortal() {
         const { data, error } = await supabase.storage.from("kuvika-receipts").download(receipt.file_path!);
         if (error) { console.warn("Documento não acessível:", receipt.id, error.message); continue; }
         const date = (receipt.transaction_at ?? receipt.received_at).slice(0,10);
-        const amount = Number(receipt.amount ?? 0).toFixed(2).replace(".", "-");
-        const name = (receipt.originator_name || "ORDENANTE").replace(/[^\p{L}\p{N}-]+/gu, "_").slice(0,40);
-        zipFiles[date + "_" + amount + "-Kz_" + name + ".pdf"] = new Uint8Array(await data.arrayBuffer());
+        const amount = Number(receipt.amount ?? 0).toFixed(2) + "Kz";
+        const name = (receipt.originator_name || "CLIENTE").normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,40) || "CLIENTE";
+        const reference = (receipt.reference || receipt.id.slice(0,8)).normalize("NFKD").replace(/[^\p{L}\p{N}-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0,32) || receipt.id.slice(0,8);
+        zipFiles[date + "_" + amount + "_" + name + "_" + reference + ".pdf"] = new Uint8Array(await data.arrayBuffer());
       }
       if (!Object.keys(zipFiles).length) throw new Error("Os PDFs existem, mas nenhum documento pôde ser descarregado com as permissões actuais.");
       const zipped = zipSync(zipFiles, { level: 6 });
@@ -395,8 +417,8 @@ function AccountantPortal() {
       </div>}
       {tab==="reconciliation" && <div className="space-y-5"><section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Alertas matemáticos para revisão (não fiscais)</h2><p className="text-sm text-slate-500">Sinaliza padrões de valores compatíveis com 6,5%; uma transferência bancária isolada não prova prestação de serviços, base tributável nem retenção.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">{retentionCandidates.length} candidato(s)</span></div><div className="mt-4 space-y-2">{retentionCandidates.map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"><div><p className="font-semibold">{t.sender_name || t.description || "Movimento bancário"}</p><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)} · Líquido {money(t.amount)}</p><p className="text-xs text-amber-700">Bruto estimado {money(t.gross)} · Retenção estimada {money(t.retained)}</p></div><button disabled={saving} onClick={()=>void markRetention(t)} className="rounded-lg bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white">Marcar para revisão</button></div>)}{!retentionCandidates.length&&<p className="py-6 text-center text-sm text-slate-500">Nenhum candidato matemático encontrado no mês.</p>}</div></section>
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Entradas bancárias e comprovativos</h2><div className="mt-3 grid gap-4 lg:grid-cols-2"><div><h3 className="mb-2 text-sm font-semibold">Movimentos bancários ({monthTransactions.length})</h3>{monthTransactions.slice(0,100).map(t=><div key={t.id} className="border-t py-2 text-sm"><div className="flex justify-between gap-2"><span>{t.sender_name||t.description||"—"}</span><b>{money(t.amount)}</b></div><p className="text-xs text-slate-500">{t.bank_code} · {dateLabel(t.transaction_at)}</p></div>)}</div><div><h3 className="mb-2 text-sm font-semibold">Comprovativos ({monthReceipts.length})</h3>{monthReceipts.slice(0,100).map(r=><div key={r.id} className="border-t py-2 text-sm"><div className="flex justify-between gap-2"><span>{r.originator_name||r.file_name||"Comprovativo"}</span><b>{money(r.amount)}</b></div><p className="text-xs text-slate-500">{r.bank_code||"Banco —"} · {r.status} · {r.reconciliation_status}</p></div>)}</div></div></section></div>}
-      {tab==="requests" && <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]"><section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Movimentos sem comprovativo associado</h2><div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></div></div><div className="mt-4 space-y-2">{filteredPending.slice(0,100).map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-medium">{t.sender_name||t.description||"Movimento"}</p><p className="text-xs text-slate-500">{companies.find(c=>c.id===t.company_id)?.trade_name} · {t.bank_code} · {dateLabel(t.transaction_at)} · {money(t.amount)}</p></div><button disabled={saving} onClick={()=>void requestJustification(t)} className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700"><MessageCircle className="size-4"/> Cobrar justificativo</button></div>)}{!filteredPending.length&&<p className="py-6 text-center text-sm text-slate-500">Sem movimentos pendentes encontrados.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Registar diligência</h2><p className="mt-1 text-sm text-slate-500">A solicitação fica registada com data/hora no painel da empresa. O envio WhatsApp só será activado quando o endpoint Baileys estiver integrado.</p><textarea value={requestText} onChange={e=>setRequestText(e.target.value)} rows={5} className="mt-4 w-full rounded-lg border border-slate-200 p-3 text-sm"/><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Histórico de solicitações</h3>{requests.slice(0,30).map(r=><div key={r.id} className="border-t py-3 text-sm"><p>{r.mensagem}</p><p className="mt-1 text-xs text-slate-500">{companies.find(c=>c.id===r.company_id)?.trade_name||"Empresa"} · {dateLabel(r.created_at)} · {r.status}</p></div>)}</div></section></div>}
-      {tab==="reports" && <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Fecho mensal & exportação</h2><p className="text-sm text-slate-500">Os ficheiros são gerados localmente no navegador, sem processamento de PDF/Excel no Railway.</p></div><label className="text-sm">Mês/Ano<input type="month" value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2"/></label></div><div className="mt-5 grid gap-3 md:grid-cols-3"><ExportCard icon={FileText} title="Relatório Executivo PDF" description="Resumo de entradas, fraudes, bancos e movimentos." action="Gerar PDF" onClick={exportPdf}/><ExportCard icon={FileSpreadsheet} title="Exportar ERP XLSX / CSV" description="Colunas de data, PGC, valores, retenção e banco." action="Descarregar XLSX" onClick={()=>void exportXlsx()}/><ExportCard icon={Download} title="Pacote Fiscal ZIP" description="PDFs originais disponíveis no armazenamento privado." action="Gerar ZIP" onClick={()=>void exportZip()}/></div><div className="mt-5 flex flex-wrap gap-2"><button onClick={exportCsv} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Exportar CSV</button><span className="self-center text-xs text-slate-500">{monthTransactions.length} movimentos · {monthValidated.length} comprovativos validados · {money(monthTotal)}</span></div></section>}
+      {tab==="requests" && <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]"><section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">Movimentos sem comprovativo associado</h2><div className="relative"><Search className="absolute left-3 top-2.5 size-4 text-slate-400"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Pesquisar" className="rounded-lg border py-2 pl-9 pr-3 text-sm"/></div></div><div className="mt-4 space-y-2">{filteredPending.slice(0,100).map(t=><div key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-t py-3"><div><p className="font-medium">{t.sender_name||t.description||"Movimento"}</p><p className="text-xs text-slate-500">{companies.find(c=>c.id===t.company_id)?.trade_name} · {t.bank_code} · {dateLabel(t.transaction_at)} · {money(t.amount)}</p></div><button disabled={saving} onClick={()=>void requestJustification(t)} className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-700"><MessageCircle className="size-4"/> Enviar pedido WhatsApp</button></div>)}{!filteredPending.length&&<p className="py-6 text-center text-sm text-slate-500">Sem movimentos pendentes encontrados.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Registar diligência</h2><p className="mt-1 text-sm text-slate-500">Envie pedidos de factura e NIF pelo número WhatsApp do cliente. O pedido também fica registado no histórico da empresa.</p><label className="mt-4 block text-xs font-medium text-slate-600">WhatsApp do cliente (com indicativo internacional)</label><input value={requestPhone} onChange={e=>setRequestPhone(e.target.value)} placeholder="+244 923 000 000" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"/><label className="mt-3 block text-xs font-medium text-slate-600">Mensagem do pedido</label><textarea value={requestText} onChange={e=>setRequestText(e.target.value)} rows={5} className="mt-1 w-full rounded-lg border border-slate-200 p-3 text-sm"/><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Histórico de solicitações</h3>{requests.slice(0,30).map(r=><div key={r.id} className="border-t py-3 text-sm"><p>{r.mensagem}</p><p className="mt-1 text-xs text-slate-500">{companies.find(c=>c.id===r.company_id)?.trade_name||"Empresa"} · {dateLabel(r.created_at)} · {r.enviado_em ? "WhatsApp enviado em " + new Date(r.enviado_em).toLocaleString("pt-AO") : (r.canal_solicitacao || "painel") + " · " + r.status}</p>{r.resposta && <p className="mt-1 text-xs text-amber-700">{r.resposta}</p>}</div>)}</div></section></div>}
+      {tab==="reports" && <section className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-semibold">Fecho mensal & exportação</h2><p className="text-sm text-slate-500">Os ficheiros são gerados localmente no navegador, sem processamento de PDF/Excel no Railway.</p></div><label className="text-sm">Mês/Ano<input type="month" value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2"/></label></div><div className="mt-5 grid gap-3 md:grid-cols-3"><ExportCard icon={FileText} title="Relatório Executivo PDF" description="Resumo de entradas, fraudes, bancos e movimentos." action="Gerar PDF" onClick={exportPdf}/><ExportCard icon={FileSpreadsheet} title="Exportar ERP XLSX / CSV" description="Colunas de movimento, ordenante, NIF, banco/PGC, valor, referência e estado." action="Descarregar XLSX" onClick={()=>void exportXlsx()}/><ExportCard icon={Download} title="Pacote Fiscal ZIP" description="PDFs originais disponíveis no armazenamento privado." action="Gerar ZIP" onClick={()=>void exportZip()}/></div><div className="mt-5 flex flex-wrap gap-2"><button onClick={exportCsv} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Exportar CSV</button><span className="self-center text-xs text-slate-500">{monthTransactions.length} movimentos · {monthValidated.length} comprovativos validados · {money(monthTotal)}</span></div></section>}
       {tab==="partner" && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Programa de parceria</h2><p className="mt-3 text-sm text-slate-500">Código exclusivo</p><p className="text-2xl font-bold tracking-wide">{profile?.referral_code || "Código não atribuído"}</p><p className="mt-2 break-all text-sm text-emerald-700">{profile?.referral_code ? "https://kuvika.online/register?ref="+profile.referral_code : "Solicite a atribuição do código ao suporte."}</p><div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-sm text-slate-500">Nível actual · {referralCount} empresas activas vinculadas</p><p className="mt-1 text-3xl font-bold text-emerald-600">{commissionRate}%</p><p className="text-sm font-semibold">{referralCount>=20?"Parceiro Embaixador":referralCount>=5?"Gabinete Certificado":"Parceiro Iniciante"}</p><p className="mt-2 text-xs text-slate-500">Escada indicativa: 20% (1–4), 25% (5–19), 30% (20+). O apuramento financeiro efectivo depende dos registos de comissão aprovados.</p></div><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Empresas indicadas</h3>{referrals.slice(0,20).map(r=><div key={r.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{r.referral_code} · {r.status}</span><b>{money(r.commission_amount)}</b></div>)}{!referrals.length&&<p className="mt-2 text-xs text-slate-500">Sem indicações registadas.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Extrato de comissões</h2><Metric title="Saldo de comissões não pagas" value={money(commissionBalance)} icon={Wallet}/><p className="mt-4 text-xs text-slate-500">IBAN de resgate: {profile?.payout_iban || "Não configurado"}</p><div className="mt-4 space-y-2">{commissions.slice(0,30).map(c=><div key={c.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{dateLabel(c.periodo)} · {c.status}</span><b>{money(c.valor_comissao)}</b></div>)}{!commissions.length&&<p className="py-4 text-sm text-slate-500">Ainda não existem comissões registadas.</p>}</div></section></div>}
       </>}
     </main>
