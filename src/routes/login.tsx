@@ -56,7 +56,7 @@ function LoginPage() {
     try {
       const user = await authService.login(values);
       toast.success(`Bem-vindo, ${user.fullName}`);
-      void navigate({ to: user.roles[0] === "contabilista" ? "/accountant/companies" : user.roles[0] === "super_admin" ? "/admin" : "/app/dashboard" });
+      void navigate({ to: user.roles[0] === "contabilista" ? "/accountant" : user.roles[0] === "super_admin" ? "/admin" : "/app/dashboard" });
     } catch (error) {
       form.setError("root", {
         message: error instanceof Error ? error.message : "Não foi possível iniciar sessão.",
