@@ -86,6 +86,8 @@ function MonthlyClosePage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [closingBusy, setClosingBusy] = useState(false);
   const selectedCompany = companyId || companies.data?.[0]?.id || "";
+  const selectedCompanyData = companies.data?.find((company) => company.id === selectedCompany);
+  const canOperate = Boolean(selectedCompanyData?.isCurrentAccountant);
   const periodStart = `${year}-${month}-01`;
 
   const receipts = useQuery({
@@ -128,7 +130,7 @@ function MonthlyClosePage() {
   }).length;
 
   async function closeMonth() {
-    if (!selectedCompany) return;
+    if (!selectedCompany || !canOperate) return toast.error("Este acesso é apenas de leitura. Só o contabilista actualmente vinculado pode fechar novos meses.");
     setClosingBusy(true);
     try {
       const { error } = await supabase.rpc("close_accounting_month", {
@@ -193,7 +195,7 @@ function MonthlyClosePage() {
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs text-slate-600">Valor conciliado</p><p className="mt-1 text-xl font-semibold">{formatKz(reconciled)}</p></div>
               <div className="rounded-xl border border-amber-100 bg-amber-50 p-4"><p className="text-xs text-amber-800">Pendentes de NIF/factura</p><p className="mt-1 text-2xl font-semibold text-amber-950">{pendingFiscal}</p></div>
             </div>
-            {closingForPeriod ? <div className="mx-5 mb-5 flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-2 text-emerald-900"><LockKeyhole className="size-5" /><div><p className="font-semibold">Período fechado e imutável</p><p className="text-xs">Fechado em {new Date(closingForPeriod.created_at).toLocaleString("pt-AO")}</p></div></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void downloadExcel(closingForPeriod)}><FileSpreadsheet className="mr-2 size-4"/>Excel Primavera/Sage</Button><Button onClick={()=>void downloadFiscalZip(closingForPeriod)}><FileArchive className="mr-2 size-4"/>Pacote Fiscal ZIP</Button></div></div> : <div className="flex flex-col gap-3 px-5 pb-5 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-muted-foreground">Após o fecho, os documentos incluídos ficam bloqueados para edição e eliminação.</p><Button onClick={()=>setConfirmOpen(true)} disabled={!eligible.length || !selectedCompany}><ShieldCheck className="mr-2 size-4"/>Fechar Mês e Arquivar</Button></div>}
+            {closingForPeriod ? <div className="mx-5 mb-5 flex flex-col gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-2 text-emerald-900"><LockKeyhole className="size-5" /><div><p className="font-semibold">Período fechado e imutável</p><p className="text-xs">Fechado em {new Date(closingForPeriod.created_at).toLocaleString("pt-AO")}</p></div></div><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={()=>void downloadExcel(closingForPeriod)}><FileSpreadsheet className="mr-2 size-4"/>Excel Primavera/Sage</Button><Button onClick={()=>void downloadFiscalZip(closingForPeriod)}><FileArchive className="mr-2 size-4"/>Pacote Fiscal ZIP</Button></div></div> : canOperate ? <div className="flex flex-col gap-3 px-5 pb-5 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-muted-foreground">Após o fecho, os documentos incluídos ficam bloqueados para edição e eliminação.</p><Button onClick={()=>setConfirmOpen(true)} disabled={!eligible.length || !selectedCompany}><ShieldCheck className="mr-2 size-4"/>Fechar Mês e Arquivar</Button></div> : <div className="mx-5 mb-5 rounded-xl border border-sky-100 bg-sky-50 p-4 text-sm text-sky-900"><LockKeyhole className="mr-2 inline size-4"/>Acesso histórico em modo de leitura. Pode consultar e descarregar os fechos que realizou durante o vínculo anterior; não pode fechar novos períodos.</div>}
           </>
         )}
       </Panel>
