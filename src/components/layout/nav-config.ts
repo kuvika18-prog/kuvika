@@ -4,6 +4,7 @@ import {
   Calculator,
   FileText,
   Landmark,
+  Handshake,
   LayoutDashboard,
   MessageCircle,
   Settings,
@@ -23,7 +24,7 @@ export const ACCOUNTANT_NAV = [
   { to: "/accountant", section: "reconciliation", label: "Conciliação & Retenção", crumb: "Portal do Contabilista", icon: Landmark },
   { to: "/accountant", section: "requests", label: "Pendências & Cobrança", crumb: "Portal do Contabilista", icon: MessageCircle },
   { to: "/accountant", section: "reports", label: "Fecho & Relatórios", crumb: "Portal do Contabilista", icon: FileText },
-  { to: "/accountant", section: "partner", label: "Parceria & Comissões", crumb: "Portal do Contabilista", icon: Building2 },
+  { to: "/accountant", section: "partner", label: "Parceria & Comissões", crumb: "Portal do Contabilista", icon: Handshake },
 ] as const satisfies readonly NavItem[];
 
 interface NavItem {
@@ -31,4 +32,5 @@ interface NavItem {
   label: string;
   crumb: string;
   icon: LucideIcon;
+  section?: string;
 }
