@@ -51,7 +51,7 @@ const schema = z
     if (v.password !== v.confirmPassword) issue("confirmPassword", "As palavras-passe não coincidem.");
     if (v.role === "empresa") {
       if (v.companyName.length < 2) issue("companyName", "Indique o nome da empresa.");
-      if (!/^\d{10}$/.test(v.nif)) issue("nif", "O NIF tem 10 dígitos.");
+      if (v.nif && !/^\d{10}$/.test(v.nif)) issue("nif", "Se indicar o NIF, este deve ter 10 dígitos.");
       if (!v.province) issue("province", "Selecione a província.");
       if (!v.businessType) issue("businessType", "Selecione o tipo de negócio.");
     } else {
@@ -155,7 +155,7 @@ function RegisterPage() {
           <Field label="Email" htmlFor="email" error={errors.email?.message}>
             <Input id="email" type="email" autoComplete="email" {...form.register("email")} />
           </Field>
-          <Field label="Telefone" htmlFor="phone" error={errors.phone?.message}>
+          <Field label="Número de telefone" htmlFor="phone" error={errors.phone?.message}>
             <Input id="phone" type="tel" placeholder="+244 9XX XXX XXX" {...form.register("phone")} />
           </Field>
           <Field label="Palavra-passe" htmlFor="password" error={errors.password?.message}>
@@ -171,8 +171,8 @@ function RegisterPage() {
             <Field label="Nome da empresa" htmlFor="companyName" error={errors.companyName?.message}>
               <Input id="companyName" {...form.register("companyName")} />
             </Field>
-            <Field label="NIF" htmlFor="nif" error={errors.nif?.message}>
-              <Input id="nif" inputMode="numeric" {...form.register("nif")} />
+            <Field label="NIF (opcional)" htmlFor="nif" error={errors.nif?.message}>
+              <Input id="nif" inputMode="numeric" placeholder="Pode preencher mais tarde" maxLength={10} {...form.register("nif")} />
             </Field>
             <Field label="Província" htmlFor="province" error={errors.province?.message}>
               <Controller

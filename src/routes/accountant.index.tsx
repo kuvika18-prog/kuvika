@@ -102,6 +102,7 @@ function AccountantPortal() {
   const [saving, setSaving] = useState(false);
   const [userId, setUserId] = useState("");
   const [profile, setProfile] = useState<any>(null);
+  const [subscription, setSubscription] = useState<any>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -139,6 +140,9 @@ function AccountantPortal() {
       if (mError) throw mError;
       if (p?.role !== "contabilista") throw new Error("Esta área está reservada a contas com o perfil contabilista.");
       setProfile(p);
+      const { data: subscriptionRow, error: subscriptionError } = await supabase.from("subscriptions").select("status,expires_at,grace_until,receipt_usage,trial_receipt_limit,plan:planos(nome,max_managed_companies)").eq("subject_type", "accountant").eq("user_id", auth.user.id).maybeSingle();
+      if (subscriptionError) throw subscriptionError;
+      setSubscription(subscriptionRow);
       const linked = (memberships ?? []).map((m: any) => m.companies).filter(Boolean) as Company[];
       setCompanies(linked);
       const companyIds = linked.map(c => c.id);
@@ -367,6 +371,11 @@ function AccountantPortal() {
       <nav className="mx-auto flex max-w-[1600px] gap-1 overflow-x-auto px-3 pb-2 md:px-6">{tabs.map(t => <button key={t.id} onClick={() => setTab(t.id)} className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${tab===t.id ? "bg-[#0F172A] text-white" : "text-slate-600 hover:bg-slate-100"}`}><t.icon className="size-4"/>{t.label}</button>)}</nav>
     </header>
     <main className="mx-auto max-w-[1600px] space-y-6 p-4 md:p-7">
+      <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-5 sm:grid-cols-3">
+        <div><p className="text-xs text-slate-500">Subscrição do contabilista</p><p className="mt-1 font-semibold">{subscription?.plan?.nome ?? "Oferta inicial Kuvika"}</p><p className="mt-1 text-xs text-slate-500">Estado: {({trial:"Período gratuito",active:"Ativa",past_due:"Pagamento pendente",expired:"Expirada",suspended:"Suspensa",cancelled:"Cancelada"} as Record<string,string>)[subscription?.status] ?? "A aguardar configuração"}</p></div>
+        <div><p className="text-xs text-slate-500">Tempo restante</p><p className="mt-1 font-semibold">{subscription?.expires_at ? `${Math.max(0,Math.ceil((new Date(subscription.expires_at).getTime()-Date.now())/86400000))} dias` : "Sem data definida"}</p><p className="mt-1 text-xs text-slate-500">{subscription?.expires_at ? `Até ${new Date(subscription.expires_at).toLocaleDateString("pt-AO")}` : "Consulte as condições da oferta"}</p></div>
+        <div><p className="text-xs text-slate-500">Empresas geridas</p><p className="mt-1 font-semibold">{companies.length}{subscription?.plan?.max_managed_companies ? ` / ${subscription.plan.max_managed_companies}` : " / ilimitado"}</p><p className="mt-1 text-xs text-slate-500">A capacidade depende do plano ativo.</p></div>
+      </section>
       {!companies.length ? <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-amber-900"><AlertTriangle className="mb-2 size-5"/><h2 className="font-semibold">Nenhuma empresa vinculada</h2><p className="text-sm">A sua conta ainda não tem uma associação activa em company_members com o papel accountant. Peça à empresa que conclua o convite do contabilista.</p></section> : <>
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-3">
         <label className="text-sm font-medium">Empresa activa</label>

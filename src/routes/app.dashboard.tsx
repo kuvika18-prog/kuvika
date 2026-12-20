@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/lib/supabase";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   CheckCircle,
@@ -51,6 +52,21 @@ function DashboardPage() {
     const userId = state.session?.userId;
     return userId ? state.companies[userId]?.id : undefined;
   });
+
+  const subscription = useQuery({
+    queryKey: ["subscription", "company", companyId ?? "none"],
+    enabled: Boolean(companyId),
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("subscriptions")
+        .select("status,expires_at,grace_until,receipt_usage,trial_receipt_limit,plan:planos(nome,max_receipts)")
+        .eq("subject_type", "company")
+        .eq("company_id", companyId!)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
   const summary = useQuery({ queryKey: [...queryKeys.dashboardSummary, companyId ?? "no-company"], queryFn: () => dashboardService.getSummary(), enabled: Boolean(companyId) });
   const activity = useQuery({ queryKey: [...queryKeys.dashboardActivity, companyId ?? "no-company"], queryFn: () => dashboardService.getActivity(), enabled: Boolean(companyId) });
   const weekly = useQuery({ queryKey: [...queryKeys.dashboardWeekly, companyId ?? "no-company"], queryFn: () => dashboardService.getWeekly(), enabled: Boolean(companyId) });
@@ -64,6 +80,29 @@ function DashboardPage() {
   return (
     <>
       <PageHeader title="Dashboard da Empresa" subtitle="Monitorização de pagamentos em tempo real." />
+
+
+      <Panel>
+        <PanelHeader title="Plano e subscrição" actions={<Button asChild size="sm" variant="outline"><Link to="/#precos">Ver planos</Link></Button>} />
+        {subscription.isPending ? (
+          <p className="px-5 pb-5 text-sm text-muted-foreground">A carregar o estado da subscrição…</p>
+        ) : subscription.isError ? (
+          <p className="px-5 pb-5 text-sm text-destructive">Não foi possível carregar a subscrição.</p>
+        ) : subscription.data ? (() => {
+          const sub = subscription.data as any;
+          const expiry = sub.expires_at ? new Date(sub.expires_at) : null;
+          const daysLeft = expiry ? Math.max(0, Math.ceil((expiry.getTime() - Date.now()) / 86400000)) : null;
+          const limit = sub.plan?.max_receipts ?? sub.trial_receipt_limit;
+          const used = Number(sub.receipt_usage ?? 0);
+          const percent = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+          const statusLabel: Record<string, string> = { trial: "Período gratuito", active: "Ativa", past_due: "Pagamento pendente", expired: "Expirada", suspended: "Suspensa", cancelled: "Cancelada" };
+          return <div className="grid gap-4 px-5 pb-5 sm:grid-cols-3">
+            <div><p className="text-xs text-muted-foreground">Estado</p><p className="mt-1 font-semibold">{statusLabel[sub.status] ?? sub.status}</p><p className="mt-1 text-xs text-muted-foreground">{sub.plan?.nome ?? "Oferta inicial Kuvika"}</p></div>
+            <div><p className="text-xs text-muted-foreground">Tempo restante</p><p className="mt-1 font-semibold">{daysLeft === null ? "Sem data definida" : daysLeft === 0 ? "Termina hoje" : `${daysLeft} dias`}</p><p className="mt-1 text-xs text-muted-foreground">{expiry ? `Até ${expiry.toLocaleDateString("pt-AO")}` : "Consulte as condições da oferta"}</p></div>
+            <div><div className="flex items-center justify-between text-xs"><span className="text-muted-foreground">Comprovativos usados</span><span className="font-medium tabular-nums">{used}{limit ? ` / ${limit}` : " / ilimitado"}</span></div>{limit ? <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} /></div> : <div className="mt-2 h-2 rounded-full bg-muted" />}<p className="mt-1 text-xs text-muted-foreground">{limit ? `${Math.max(0, limit - used)} disponíveis neste período` : "Sem limite de comprovativos configurado"}</p></div>
+          </div>;
+        })() : <p className="px-5 pb-5 text-sm text-muted-foreground">Ainda não existe uma subscrição associada a esta empresa.</p>}
+      </Panel>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <KpiCard
