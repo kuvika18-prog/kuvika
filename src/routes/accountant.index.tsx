@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
 import {
-  Activity, Building2, CalendarClock, FileSpreadsheet, FileText,
-  Handshake, Landmark, Loader2, RefreshCw, Search, ShieldCheck, Wallet,
+  Activity, Building2, FileSpreadsheet, FileText,
+  Landmark, Loader2, RefreshCw, Search, ShieldCheck, Wallet,
   AlertTriangle, Download, MessageCircle, Plus, Save
 } from "lucide-react";
 import { strToU8, zipSync } from "fflate";
