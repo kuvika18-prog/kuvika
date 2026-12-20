@@ -439,3 +439,38 @@ begin
 end $$;
 revoke all on function private.kuvika_entitlement_check(text,uuid,text) from public;
 grant execute on function private.kuvika_entitlement_check(text,uuid,text) to authenticated;
+
+
+-- RLS hardening: qualify correlated outer references to prevent tenant bleed.
+drop policy if exists accountant_clients_participant_read on public.accountant_clients;
+create policy accountant_clients_participant_read on public.accountant_clients for select to authenticated
+using (
+ accountant_user_id=(select auth.uid())
+ or exists(select 1 from public.companies c where c.id=accountant_clients.company_id and c.owner_user_id=(select auth.uid()))
+ or exists(select 1 from public.company_members m where m.company_id=accountant_clients.company_id and m.user_id=(select auth.uid()) and m.link_status='ativo')
+ or (select private.kuvika_is_super_admin())
+);
+drop policy if exists subscriptions_owner_read on public.subscriptions;
+create policy subscriptions_owner_read on public.subscriptions for select to authenticated
+using (
+ (subject_type='accountant' and user_id=(select auth.uid()))
+ or (subject_type='company' and (
+  exists(select 1 from public.companies c where c.id=subscriptions.company_id and c.owner_user_id=(select auth.uid()))
+  or exists(select 1 from public.company_members m where m.company_id=subscriptions.company_id and m.user_id=(select auth.uid()) and m.link_status='ativo')
+  or exists(select 1 from public.accountant_clients ac where ac.company_id=subscriptions.company_id and ac.accountant_user_id=(select auth.uid()) and ac.status='active')))
+ or (select private.kuvika_is_super_admin())
+);
+drop policy if exists planos_admin_write on public.planos;
+drop policy if exists pgc_accounts_accountant_read on public.pgc_accounts;
+drop policy if exists system_settings_admin_write on public.system_settings;
+drop policy if exists system_settings_admin_insert on public.system_settings;
+drop policy if exists system_settings_admin_update on public.system_settings;
+drop policy if exists system_settings_admin_delete on public.system_settings;
+create policy system_settings_admin_insert on public.system_settings for insert to authenticated with check((select private.kuvika_is_super_admin()));
+create policy system_settings_admin_update on public.system_settings for update to authenticated using((select private.kuvika_is_super_admin())) with check((select private.kuvika_is_super_admin()));
+create policy system_settings_admin_delete on public.system_settings for delete to authenticated using((select private.kuvika_is_super_admin()));
+create index if not exists accountant_clients_linked_by_idx on public.accountant_clients(linked_by);
+create index if not exists subscriptions_plan_id_idx on public.subscriptions(plan_id);
+create index if not exists pgc_accounts_bank_account_idx on public.pgc_accounts(bank_account_id);
+create index if not exists kuvika_devices_user_idx on public.kuvika_devices(user_id);
+create index if not exists system_settings_updated_by_idx on public.system_settings(updated_by);
