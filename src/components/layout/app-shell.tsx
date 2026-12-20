@@ -108,7 +108,7 @@ export function AppShell({ portal }: { portal: PortalRole }) {
           <NotificationBanner />
           {portal === "empresa" && <BalcaoBar />}
           <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-6 px-4 py-6 md:px-8">
-            {portal === "empresa" && !company ? (
+            {portal === "empresa" && (!company || company.tradeName === "Empresa por configurar" || company.nif === "PENDENTE") ? (
               <section className="mx-auto mt-8 max-w-2xl rounded-xl border border-border bg-card p-6 shadow-sm" role="status">
                 <h1 className="text-xl font-semibold text-foreground">Vamos configurar a sua empresa</h1>
                 <p className="mt-2 text-sm text-muted-foreground">
