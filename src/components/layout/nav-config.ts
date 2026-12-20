@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   MessageCircle,
   Settings,
+  UserCircle,
 } from "lucide-react";
 
 export const BUSINESS_NAV = [
@@ -25,6 +26,7 @@ export const ACCOUNTANT_NAV = [
   { to: "/accountant", section: "requests", label: "Pendências & Cobrança", crumb: "Portal do Contabilista", icon: MessageCircle },
   { to: "/accountant", section: "reports", label: "Fecho & Relatórios", crumb: "Portal do Contabilista", icon: FileText },
   { to: "/accountant", section: "partner", label: "Parceria & Comissões", crumb: "Portal do Contabilista", icon: Handshake },
+  { to: "/accountant", section: "settings", label: "Configurações", crumb: "Portal do Contabilista", icon: UserCircle },
 ] as const satisfies readonly NavItem[];
 
 interface NavItem {
