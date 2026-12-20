@@ -101,7 +101,7 @@ function AdminPage() {
       p_status: status,
       p_days: days,
       p_reason: reason || null,
-      p_is_founder: false,
+      p_is_founder: null,
       p_founder_price: null,
     });
     if (error) return toast.error(error.message);
