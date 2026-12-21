@@ -45,6 +45,12 @@ export const mockReceiptService: ReceiptService = {
     await delay(350);
     appStore.setState((s) => ({ receiptStatus: { ...s.receiptStatus, [id]: status } }));
   },
+  async getSignedUrl(path) {
+    return path;
+  },
+  async setAuditFeedback() {
+    await delay(200);
+  },
 };
 
 export const mockReconciliationService: ReconciliationService = {
@@ -123,21 +129,12 @@ export const mockCompanyService: CompanyService = {
     await delay(400);
     appStore.setState((s) => {
       const id = `cta-${Date.now().toString(36)}`;
-      const others = account.primary
-        ? s.bankAccounts.map((a) => ({ ...a, primary: false }))
-        : s.bankAccounts;
-      return { bankAccounts: [...others, { ...account, id }] };
+      return { bankAccounts: [...s.bankAccounts, { ...account, id }] };
     });
   },
   async removeBankAccount(id) {
     await delay(300);
     appStore.setState((s) => ({ bankAccounts: s.bankAccounts.filter((a) => a.id !== id) }));
-  },
-  async setPrimaryAccount(id) {
-    await delay(250);
-    appStore.setState((s) => ({
-      bankAccounts: s.bankAccounts.map((a) => ({ ...a, primary: a.id === id })),
-    }));
   },
   async linkAccountant(code) {
     await delay(700);

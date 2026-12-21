@@ -137,7 +137,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
       status: "desconectado", phoneNumber: "", lastConnectedAt: null,
       messagesReceived: 0, receiptsProcessed: 0,
     },
-    session: { userId: user.id, activeRole: user.roles[0] },
+    session: { userId: user.id, activeRole: user.roles[0] ?? "empresa" },
     hydrated: true,
   });
   return user;

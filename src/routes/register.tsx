@@ -61,7 +61,7 @@ const schema = z
   });
 type FormValues = z.infer<typeof schema>;
 
-const ROLES: { value: UserRole; title: string; description: string; icon: typeof Building2 }[] = [
+const ROLES: { value: FormValues["role"]; title: string; description: string; icon: typeof Building2 }[] = [
   { value: "empresa", title: "Sou Empresa (Loja/Serviço)", description: "Recebo pagamentos dos meus clientes.", icon: Building2 },
   { value: "contabilista", title: "Sou Contabilista", description: "Acompanho as contas dos meus clientes.", icon: Calculator },
 ];

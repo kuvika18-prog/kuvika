@@ -59,6 +59,7 @@ export const METHOD_LABEL: Record<PaymentMethod, string> = {
   transferencia: "Transferência bancária",
   multicaixa_express: "Multicaixa Express",
   deposito: "Depósito",
+  outro: "Outro",
 };
 
 export const ACCOUNT_BANK_OPTIONS = ["BAI", "BFA", "Banco Millennium Atlântico", "BIC", "Outros"];

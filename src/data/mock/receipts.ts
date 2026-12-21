@@ -201,6 +201,8 @@ export function buildMockReceipts(now: number): Receipt[] {
       status,
       fileName: `comprovativo_${reference.toLowerCase()}.pdf`,
       fileSizeKb: 84 + Math.floor(rng() * 260),
+      filePath: null,
+      mimeType: "application/pdf",
       analysis: buildAnalysis(status, receivedAt, rng),
     });
   }

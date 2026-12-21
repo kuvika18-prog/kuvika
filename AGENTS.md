@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- **TypeScript strictness.** `noImplicitReturns`, `noPropertyAccessFromIndexSignature` and `exactOptionalPropertyTypes` are off in `tsconfig.json`. Why: the code is also written outside Lovable in a style (`return toast.error(...)`, dot access on records) those flags reject.
+- **Netlify adapter.** `vite.config.ts` loads `@netlify/vite-plugin-tanstack-start` and sets `nitro: false` only when `NETLIFY=true`. Why: importing the adapter outside Netlify crashes the dev server and the Lovable preview.
+- **Brand images live in `public/`**, not as Lovable asset pointers. Why: the production site is served by Netlify, where `/__l5e/assets-v1/` URLs do not exist.

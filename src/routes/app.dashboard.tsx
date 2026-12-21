@@ -83,7 +83,7 @@ function DashboardPage() {
 
 
       <Panel>
-        <PanelHeader title="Plano e subscrição" actions={<Button asChild size="sm" variant="outline"><Link to="/#precos">Ver planos</Link></Button>} />
+        <PanelHeader title="Plano e subscrição" actions={<Button asChild size="sm" variant="outline"><Link to="/" hash="precos">Ver planos</Link></Button>} />
         {subscription.isPending ? (
           <p className="px-5 pb-5 text-sm text-muted-foreground">A carregar o estado da subscrição…</p>
         ) : subscription.isError ? (

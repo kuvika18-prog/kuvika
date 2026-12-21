@@ -13,6 +13,10 @@ function allUsers(): User[] {
  * e nenhuma palavra-passe é guardada no navegador.
  */
 export const mockAuthService: AuthService = {
+  async restoreSession() {},
+  async resetPasswordForEmail() {
+    await delay(400);
+  },
   async login({ email, password }) {
     await delay(600);
     const user = allUsers().find((u) => u.email.toLowerCase() === email.trim().toLowerCase());

@@ -13,7 +13,7 @@ import { authService } from "@/services";
 
 type Tab = "overview" | "companies" | "plans" | "notifications" | "receipts" | "connections" | "accountants" | "logs" | "support";
 type CompanyRow = { id: string; trade_name: string; nif: string; subscription_status: string; data_expiracao: string | null; plan_id: string | null };
-type PlanRow = { id: string; nome: string; code?: string | null; audience?: string | null; preco_mensal: number; limite_comprovativos: number; limite_ibans: number; max_receipts?: number | null; max_ibans?: number | null; is_active: boolean };
+type PlanRow = { id: string; nome: string; code?: string | null; audience?: string | null; preco_mensal: number; limite_comprovativos: number; limite_ibans: number; max_receipts?: number | null; max_ibans?: number | null; max_devices?: number | null; max_clients?: number | null; max_managed_companies?: number | null; kursinha_product_id?: string | null; checkout_url?: string | null; is_active: boolean };
 type SessionRow = { id: string; company_id: string; phone_number: string | null; status: string; last_activity_at: string | null; last_error?: string | null; companies?: { trade_name: string } | null };
 
 export const Route = createFileRoute("/admin")({
@@ -267,7 +267,7 @@ function AdminPage() {
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) return toast.error("Sessão administrativa não encontrada.");
     const base = { title: noticeTitle.trim(), message: noticeMessage.trim(), notification_type: noticeType, is_published: true, created_by: auth.user.id };
-    const rows = noticeAudience === "selected_companies"
+    const rows: Record<string, unknown>[] = noticeAudience === "selected_companies"
       ? noticeTargetIds.map((id) => ({ ...base, audience: "companies", target_company_id: id }))
       : noticeAudience === "selected_accountants"
         ? noticeTargetIds.map((id) => ({ ...base, audience: "accountants", target_user_id: id }))

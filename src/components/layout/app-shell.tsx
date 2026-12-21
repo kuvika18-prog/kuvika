@@ -93,7 +93,7 @@ export function AppShell({ portal }: { portal: PortalRole }) {
     if (!session || !user) {
       void navigate({ to: "/login", replace: true });
     } else if (session.activeRole !== portal) {
-      void navigate({ to: HOME[session.activeRole], replace: true });
+      void navigate({ to: session.activeRole === "super_admin" ? "/admin" : HOME[session.activeRole], replace: true });
     }
   }, [hydrated, session, user, portal, navigate]);
 

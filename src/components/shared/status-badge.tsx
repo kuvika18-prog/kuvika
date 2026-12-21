@@ -45,7 +45,7 @@ export function ToneBadge({ tone, icon: Icon, children, className }: ToneBadgePr
   );
 }
 
-export const RECEIPT_STATUS: Record<ReceiptStatus, { label: string; tone: Tone; icon: LucideIcon }> = {
+export const RECEIPT_STATUS: Record<ReceiptStatus | "aprovado", { label: string; tone: Tone; icon: LucideIcon }> = {
   aprovado: { label: "Aprovado Automaticamente", tone: "success", icon: Check },
   confirmado: { label: "Confirmado", tone: "success", icon: Check },
   suspeito: { label: "Suspeito", tone: "warning", icon: AlertTriangle },
