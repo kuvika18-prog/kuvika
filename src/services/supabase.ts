@@ -81,9 +81,26 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
     .eq("link_status", "ativo");
   if (membershipError) throw membershipError;
 
-  const companyRow = (memberships ?? [])
+  let companyRow = (memberships ?? [])
     .map((membership: any) => membership.companies as CompanyRow | null)
     .find((company: CompanyRow | null) => Boolean(company));
+
+  // A empresa é a fonte canónica da propriedade. Não depender exclusivamente
+  // de company_members para carregar o contexto do proprietário autenticado.
+  if (profileRow.role === "empresa") {
+    const { data: ownedCompanies, error: ownerError } = await supabase
+      .from("companies")
+      .select("*")
+      .eq("owner_user_id", authUser.id)
+      .limit(2);
+    if (ownerError) throw ownerError;
+    if ((ownedCompanies ?? []).length > 1) {
+      throw new Error("Esta conta é proprietária de várias empresas. É necessário seleccionar a empresa antes de continuar.");
+    }
+    if (ownedCompanies?.length === 1) {
+      companyRow = ownedCompanies[0] as CompanyRow;
+    }
+  }
 
   const [whatsappResult, bankAccountsResult, settingsResult] = companyRow
     ? await Promise.all([
