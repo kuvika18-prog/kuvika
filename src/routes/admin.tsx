@@ -344,7 +344,7 @@ function AdminPage() {
     </aside>
     <main className="lg:ml-64">
       <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-5 md:px-8">
-        <div><p className="text-xs text-slate-500">Kuvika / Super Admin</p><h1 className="font-semibold">{tabs.find((t) => t.id === tab)?.label}</h1></div>
+        <div className="flex min-w-0 items-center gap-3"><BrandLogo size="sm" showWordmark={false} className="shrink-0 lg:hidden" /><div className="min-w-0"><p className="text-xs text-slate-500">Kuvika / Super Admin</p><h1 className="font-semibold">{tabs.find((t) => t.id === tab)?.label}</h1></div></div>
         <div className="flex items-center gap-2"><Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className={`mr-2 size-4 ${loading ? "animate-spin" : ""}`}/>Atualizar</Button><Button variant="outline" size="sm" onClick={() => void leaveAdmin()}><LogOut className="mr-2 size-4"/>Voltar ao site</Button></div>
       </header>
       <nav className="flex gap-1 overflow-x-auto border-b bg-white p-2 lg:hidden">{tabs.map((item) => <button key={item.id} onClick={() => setTab(item.id)} className={`whitespace-nowrap rounded-md px-3 py-2 text-xs ${tab === item.id ? "bg-slate-900 text-white" : "bg-slate-100"}`}>{item.label}</button>)}</nav>

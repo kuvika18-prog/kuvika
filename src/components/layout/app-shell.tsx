@@ -229,13 +229,14 @@ function Topbar({ portal, user, companyId }: { portal: PortalRole; user: User; c
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-card px-4 md:px-8">
       <SidebarTrigger className="-ml-1 shrink-0" aria-label="Mostrar ou ocultar o menu" />
+      <BrandLogo size="sm" className="shrink-0 md:hidden" />
       <nav aria-label="Localização" className="min-w-0 flex-1 text-sm">
         <ol className="flex items-center gap-2">
           <li className="hidden text-muted-foreground sm:block">Kuvika</li>
           <li className="hidden text-muted-foreground sm:block" aria-hidden>
             /
           </li>
-          <li className="truncate font-medium text-foreground">{current?.crumb ?? "Kuvika"}</li>
+          <li className="hidden truncate font-medium text-foreground min-[480px]:block">{current?.crumb ?? "Kuvika"}</li>
         </ol>
       </nav>
       <div className="flex shrink-0 items-center gap-2 md:gap-3">
