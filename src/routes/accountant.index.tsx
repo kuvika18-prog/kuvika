@@ -21,7 +21,8 @@ type Transaction = {
 type Receipt = {
   id: string; company_id: string; bank_code: string | null; amount: number | null;
   transaction_at: string | null; received_at: string; status: string; reconciliation_status: string;
-  file_path: string | null; file_name: string | null; mime_type?: string | null; originator_name: string | null;\n  beneficiary_name: string | null; receipt_payer_name: string | null; whatsapp_sender_name: string | null;
+  file_path: string | null; file_name: string | null; mime_type?: string | null; originator_name: string | null;
+  beneficiary_name: string | null; receipt_payer_name: string | null; whatsapp_sender_name: string | null;\n  beneficiary_name: string | null; receipt_payer_name: string | null; whatsapp_sender_name: string | null;
   reference: string | null; fraud_score: number | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean;
 };
 type Rule = { id: string; company_id: string; match_keyword: string; pgc_account_code: string; pgc_account_name: string; tax_type: string | null; is_active: boolean; priority: number };
