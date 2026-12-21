@@ -85,7 +85,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Kuvika — Verificação de comprovativos e conciliação bancária" },
+      { title: "Kuvika — Fintech & Conciliação" },
       {
         name: "description",
         content:
@@ -105,7 +105,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.png", type: "image/png" },
+      { rel: "icon", href: "/kuvika-mark.svg", type: "image/svg+xml" },
+      { rel: "shortcut icon", href: "/kuvika-mark.svg", type: "image/svg+xml" },
+      { rel: "apple-touch-icon", href: "/kuvika-mark.svg" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
