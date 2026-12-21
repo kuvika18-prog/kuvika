@@ -89,6 +89,8 @@ export interface Receipt {
   receivedAt: string;
   customerName: string;
   customerPhone: string;
+  receiptPayerName?: string | null;
+  whatsappSenderName?: string | null;
   bank: BankCode;
   channel: string;
   method: PaymentMethod;
