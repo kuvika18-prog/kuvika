@@ -68,7 +68,12 @@ function WhatsAppPage() {
     queryKey: ["whatsapp-engine-session", company?.id],
     enabled: Boolean(company?.id && API_BASE_URL),
     queryFn: () => engineRequest(company!.id, "/status") as Promise<EngineStatus>,
-    refetchInterval: 1800,
+    // Consultar uma vez ao abrir a página; continuar a consultar apenas enquanto
+    // o emparelhamento iniciado pelo utilizador estiver pendente.
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === "aguardando_qr" || status === "conectando" ? 1800 : false;
+    },
     retry: 1,
   });
 
