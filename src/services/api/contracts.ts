@@ -52,6 +52,7 @@ export interface DashboardSummary {
   confirmedTrend: string;
   validated24h: number;
   fraudsBlocked: number;
+  suspiciousReceipts: number;
   pendingStatement: number;
 }
 
