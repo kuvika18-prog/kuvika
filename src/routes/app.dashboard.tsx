@@ -10,6 +10,7 @@ import {
   MessageCircle,
   MoreHorizontal,
   ShieldAlert,
+  ShieldQuestion,
   TrendingUp,
 } from "lucide-react";
 import { useState } from "react";
@@ -104,7 +105,7 @@ function DashboardPage() {
         })() : <p className="px-5 pb-5 text-sm text-muted-foreground">Ainda não existe uma subscrição associada a esta empresa.</p>}
       </Panel>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <KpiCard
           title="Total Confirmado Hoje"
           value={s ? formatKz(s.confirmedToday) : ""}
@@ -128,6 +129,7 @@ function DashboardPage() {
           loading={summary.isPending}
           footer={s && <ToneBadge tone="danger">{s.fraudsBlocked} tentativas identificadas</ToneBadge>}
         />
+        <KpiCard title="Suspeitos" value={String(s?.suspiciousReceipts ?? "")} icon={ShieldQuestion} tone="warning" loading={summary.isPending} footer="Em análise / revisão manual" />
         <KpiCard title="Pendentes de Extrato" value={String(s?.pendingStatement ?? "")} icon={Clock} tone="warning" loading={summary.isPending} footer="Aguardando conciliação" />
       </div>
 
