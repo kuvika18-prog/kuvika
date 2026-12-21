@@ -126,6 +126,7 @@ export interface BankStatement {
 
 export type ReconciliationStatus =
   | "por_conciliar"
+  | "awaiting_statement"
   | "conciliado"
   | "parcial"
   | "nao_encontrado"

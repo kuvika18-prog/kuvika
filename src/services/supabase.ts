@@ -216,7 +216,7 @@ function toReceipt(row: any): Receipt {
       stages: [
         { label: "Filtro documental", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
         { label: "Extração e auditoria", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
-        { label: row.reconciliation_status === "conciliado" ? "Fecho de extrato: Conciliado" : "Fecho de extrato: Aguardando CSV do fim do dia", at: row.reconciliation_status === "conciliado" ? row.updated_at ?? null : null, state: row.reconciliation_status === "conciliado" ? "concluido" as const : "pendente" as const },
+        { label: row.reconciliation_status === "conciliado" ? "Fecho de extrato: Conciliado" : "Conciliação CSV posterior (não bloqueia aprovação)", at: row.reconciliation_status === "conciliado" ? row.updated_at ?? null : null, state: row.reconciliation_status === "conciliado" ? "concluido" as const : "pendente" as const },
       ],
     },
   };
