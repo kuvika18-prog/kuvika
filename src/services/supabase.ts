@@ -143,7 +143,8 @@ function toReceipt(row: any): Receipt {
   const auditStatus = ["aprovado", "fraude", "revisao_manual", "talao_antigo"].includes(certificate.status)
     ? certificate.status as Receipt["auditStatus"] : null;
   // Keep the dashboard vocabulary stable while the database stores the forensic decision as `aprovado`.
-  const status: ReceiptStatus = row.status === "aprovado" ? "confirmado"
+  const status: ReceiptStatus = ["aprovado", "approved"].includes(row.status) ? "confirmado"
+    : ["rejeitado", "rejected"].includes(row.status) ? "rejeitado"
     : row.status === "em_analise" ? "pendente" : row.status;
   const checks: Receipt["analysis"]["checks"] = [
     ...findings.map((value: string, index: number) => ({
