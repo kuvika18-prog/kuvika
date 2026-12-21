@@ -22,7 +22,7 @@ type Receipt = {
   id: string; company_id: string; bank_code: string | null; amount: number | null;
   transaction_at: string | null; received_at: string; status: string; reconciliation_status: string;
   file_path: string | null; file_name: string | null; mime_type?: string | null; originator_name: string | null;
-  beneficiary_name: string | null; receipt_payer_name: string | null; whatsapp_sender_name: string | null;\n  beneficiary_name: string | null; receipt_payer_name: string | null; whatsapp_sender_name: string | null;
+  beneficiary_name: string | null; receipt_payer_name: string | null; whatsapp_sender_name: string | null;
   reference: string | null; fraud_score: number | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean;
 };
 type Rule = { id: string; company_id: string; match_keyword: string; pgc_account_code: string; pgc_account_name: string; tax_type: string | null; is_active: boolean; priority: number };
@@ -461,7 +461,9 @@ function AccountantPortal() {
         body: JSON.stringify({
           requestId: request.id,
           phoneNumber: requestPhone.trim(),
-          message: `${requestText.trim()}\n\nMovimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência: ${tx.reference || tx.id}`
+          message: `${requestText.trim()}
+
+Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência: ${tx.reference || tx.id}`
         })
       });
       const result = await response.json().catch(() => ({})) as { error?: string };
@@ -513,7 +515,8 @@ function AccountantPortal() {
     if (!companies.length) return toast.error("Vincule uma empresa antes de exportar movimentos.");
     if (!featureAllowed("csv_export", "Exportação CSV")) return;
     const headers = [...exportHeaders];
-    const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r\n");
+    const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r
+");
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
   }
   function exportPdf() {
