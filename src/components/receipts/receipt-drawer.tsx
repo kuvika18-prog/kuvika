@@ -194,6 +194,16 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
               </div>
               <ToneBadge tone={authenticityTone}>{authenticity === null ? "Não calculado" : authenticity >= 85 ? "Autêntico" : authenticity >= 70 ? "Revisão necessária" : "Baixa autenticidade"}</ToneBadge>
             </div>
+            {authenticity === 100 && receipt.auditStatus !== "aprovado" && (
+              <p className="mt-3 rounded-md border border-warning/40 bg-warning/5 p-3 text-xs text-foreground">
+                Score 100/100 não autoriza aprovação sem validação criptográfica CMS e cadeia de confiança bancária. O documento permanece em revisão.
+              </p>
+            )}
+            {receipt.auditStatus === "aprovado" && (
+              <p className="mt-3 rounded-md border border-success/30 bg-success/5 p-3 text-xs text-foreground">
+                Aprovado automaticamente. O CSV do fim do dia é conciliação posterior e não bloqueia esta aprovação.
+              </p>
+            )}
             {authenticity !== null && (
               <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`Autenticidade ${authenticity} em 100`}>
                 <div className={cn("h-full rounded-full", authenticityBar)} style={{ width: `${authenticity}%` }} />
