@@ -515,8 +515,7 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
     if (!companies.length) return toast.error("Vincule uma empresa antes de exportar movimentos.");
     if (!featureAllowed("csv_export", "Exportação CSV")) return;
     const headers = [...exportHeaders];
-    const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r
-");
+    const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\\r\\n");
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
   }
   function exportPdf() {
