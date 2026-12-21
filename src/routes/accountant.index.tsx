@@ -480,7 +480,8 @@ function AccountantPortal() {
     return {
       date: dateLabel(t.transaction_at),
       description: t.description ?? "",
-      customer: t.sender_name ?? matchedReceipt?.originator_name ?? "",
+      customer: matchedReceipt?.receipt_payer_name ?? matchedReceipt?.originator_name ?? t.sender_name ?? "",
+      whatsappSender: matchedReceipt?.whatsapp_sender_name ?? "",
       nif: matchedReceipt?.fiscal_nif ?? "",
       account: [t.bank_code, a?.pgc_account_code, a?.pgc_account_name].filter(Boolean).join(" · "),
       amount: Number(t.amount),
@@ -489,10 +490,10 @@ function AccountantPortal() {
     };
   });
   const erpColumns = {
-    universal: ["Data Movimento","Descrição","Cliente","NIF","Banco / Conta PGC","Valor (Kz)","Referência"],
-    primavera: ["Data Movimento","Descrição","Entidade","NIF","Conta","Valor","Referência"],
-    sage: ["Date","Details","Customer","Tax Number","Nominal Account","Net Amount","Reference"],
-    phc: ["Data","Documento","Nome","NIF","Conta PGC","Valor","Referência"],
+    universal: ["Data Movimento","Descrição","Ordenante","WhatsApp","NIF","Banco / Conta PGC","Valor (Kz)","Referência"],
+    primavera: ["Data Movimento","Descrição","Ordenante","WhatsApp","NIF","Conta","Valor","Referência"],
+    sage: ["Date","Details","Payer / Originator","WhatsApp sender","Tax Number","Nominal Account","Net Amount","Reference"],
+    phc: ["Data","Documento","Ordenante","WhatsApp","NIF","Conta PGC","Valor","Referência"],
   } as const;
   const exportHeaders = erpColumns[erpLayout];
   const exportRows = canonicalExportRows.map(row => {
