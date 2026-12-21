@@ -68,7 +68,7 @@ function ReceiptsPage() {
               <TableBody>
                 {filtered.map((r) => <TableRow key={r.id}>
                   <TableCell className="tnum">{formatDateTime(r.receivedAt)}</TableCell>
-                  <TableCell className="font-medium">{r.customerName}</TableCell>
+                  <TableCell><div className="font-medium">{r.receiptPayerName || "Pagador não identificado"}</div><div className="text-xs text-muted-foreground">WhatsApp: {r.whatsappSenderName || "Não disponível"}</div></TableCell>
                   <TableCell>{r.bank}</TableCell><TableCell className="tnum">{r.reference}</TableCell>
                   <TableCell className="tnum text-right">{r.amount > 0 ? formatKz(r.amount) : "Por extrair"}</TableCell>
                   <TableCell>{r.auditStatus === "aprovado" ? <ToneBadge tone="success" icon={Check}>Aprovado Automático</ToneBadge> : <ReceiptStatusBadge status={r.status} />}</TableCell>
