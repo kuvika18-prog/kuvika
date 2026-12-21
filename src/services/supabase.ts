@@ -168,6 +168,8 @@ function toReceipt(row: any): Receipt {
     receivedAt: row.received_at,
     customerName: row.customer_name ?? "Cliente não identificado",
     customerPhone: row.customer_phone ?? "",
+    receiptPayerName: row.receipt_payer_name ?? row.originator_name ?? null,
+    whatsappSenderName: row.whatsapp_sender_name ?? row.sender_push_name ?? null,
     bank: (row.bank_code ?? "OUTRO") as BankCode,
     channel: certificate.bank ?? row.payment_method ?? row.bank_code ?? "Não identificado",
     method: row.payment_method ?? "outro",
