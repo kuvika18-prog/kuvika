@@ -46,7 +46,7 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
   const mutation = useSetReceiptStatus();
   const feedbackMutation = useSetReceiptAuditFeedback();
   const a = receipt.analysis;
-  const automaticDecision = receipt.auditStatus === "aprovado" || receipt.auditStatus === "fraude";
+  const automaticDecision = receipt.auditStatus === "aprovado" || receipt.auditStatus === "fraude" || receipt.auditStatus === "rejeitado";
   const vetoReason = receipt.auditSignals?.find((signal) => signal.veto === true)?.evidencia
     ?? (receipt.auditStatus === "fraude" ? "O score de risco ultrapassou o limite automático de segurança." : null);
   // The backend audit certificate stores an authenticity score (100 minus penalties).
@@ -102,6 +102,8 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
             <ToneBadge tone="success" icon={Check}>Aprovado Automaticamente</ToneBadge>
           ) : receipt.auditStatus === "fraude" ? (
             <ToneBadge tone="danger" icon={ShieldAlert}>Rejeitado Automaticamente (Fraude)</ToneBadge>
+          ) : receipt.auditStatus === "rejeitado" ? (
+            <ToneBadge tone="danger" icon={X}>Rejeitado Automaticamente</ToneBadge>
           ) : receipt.auditStatus === "talao_antigo" ? (
             <ToneBadge tone="warning" icon={Clock}>Atenção: Talão Antigo</ToneBadge>
           ) : receipt.auditStatus === "revisao_manual" ? (
@@ -199,7 +201,7 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
             </div>
             {receipt.auditStatus === "aprovado" && (
               <p className="mt-3 rounded-md border border-success/30 bg-success/5 p-3 text-xs text-foreground">
-                Aprovado automaticamente. O CSV do fim do dia é conciliação posterior e não bloqueia esta aprovação.
+                Aprovado automaticamente após filtro documental, extracção e auditoria forense. A conciliação contabilística é uma etapa posterior e não bloqueia a aprovação documental.
               </p>
             )}
             {authenticity !== null && (

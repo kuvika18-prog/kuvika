@@ -103,7 +103,7 @@ export interface Receipt {
   filePath: string | null;
   mimeType: string | null;
   analysis: FraudAnalysis;
-  auditStatus?: "aprovado" | "fraude" | "revisao_manual" | "talao_antigo" | null;
+  auditStatus?: "aprovado" | "fraude" | "rejeitado" | "revisao_manual" | "talao_antigo" | null;
   auditSignals?: AuditSignal[];
   auditFeedback?: AuditFeedback | null;
   reconciliationStatus?: ReconciliationStatus;

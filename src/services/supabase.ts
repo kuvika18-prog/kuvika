@@ -157,7 +157,7 @@ function toReceipt(row: any): Receipt {
   const warnings: string[] = Array.isArray(certificate.warnings) ? certificate.warnings : [];
   const auditSignals = Array.isArray(row.sinais_auditoria) ? row.sinais_auditoria
     : Array.isArray(certificate.signals) ? certificate.signals : [];
-  const auditStatus = ["aprovado", "fraude", "revisao_manual", "talao_antigo"].includes(certificate.status)
+  const auditStatus = ["aprovado", "fraude", "rejeitado", "revisao_manual", "talao_antigo"].includes(certificate.status)
     ? certificate.status as Receipt["auditStatus"] : null;
   // Keep the dashboard vocabulary stable while the database stores the forensic decision as `aprovado`.
   const status: ReceiptStatus = row.status === "aprovado" ? "confirmado"
@@ -219,7 +219,6 @@ function toReceipt(row: any): Receipt {
       stages: [
         { label: "Filtro documental", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
         { label: "Extração e auditoria", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
-        { label: row.reconciliation_status === "conciliado" ? "Fecho de extrato: Conciliado" : "Conciliação CSV posterior (não bloqueia aprovação)", at: row.reconciliation_status === "conciliado" ? row.updated_at ?? null : null, state: row.reconciliation_status === "conciliado" ? "concluido" as const : "pendente" as const },
       ],
     },
   };
