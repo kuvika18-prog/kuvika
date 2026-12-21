@@ -345,7 +345,7 @@ export const supabaseAuthService: AuthService & {
 export const supabaseDashboardService: DashboardService = {
   async getSummary(): Promise<DashboardSummary> {
     const companyId = currentCompanyId();
-    if (!companyId) return { confirmedToday: 0, confirmedTrend: "—", validated24h: 0, fraudsBlocked: 0, pendingStatement: 0 };
+    if (!companyId) return { confirmedToday: 0, confirmedTrend: "—", validated24h: 0, fraudsBlocked: 0, suspiciousReceipts: 0, pendingStatement: 0 };
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const [
       { data: receipts, error: receiptsError },
@@ -373,6 +373,7 @@ export const supabaseDashboardService: DashboardService = {
       confirmedTrend: "Movimentos conciliados · últimas 24h",
       validated24h: rows.filter((r: any) => r.status === "confirmado" || r.status === "aprovado").length,
       fraudsBlocked: rows.filter((r: any) => r.status === "fraude").length,
+      suspiciousReceipts: rows.filter((r: any) => ["suspeito", "em_analise", "revisao_manual"].includes(r.status)).length,
       pendingStatement: count ?? 0,
     };
   },
