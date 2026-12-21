@@ -162,7 +162,11 @@ drop policy if exists receipts_select_members_admin on public.receipts;
 create policy receipts_select_members_admin
 on public.receipts for select to authenticated
 using (
-  private.has_company_role(company_id, array['owner','manager','operator']::text[])
+  exists (
+    select 1 from public.companies c
+    where c.id = receipts.company_id and c.owner_user_id = (select auth.uid())
+  )
+  or private.has_company_role(company_id, array['owner','manager','operator']::text[])
   or (select private.is_super_admin())
 );
 
