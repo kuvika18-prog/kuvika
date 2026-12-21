@@ -345,31 +345,45 @@ export const supabaseDashboardService: DashboardService = {
   async getSummary(): Promise<DashboardSummary> {
     const companyId = currentCompanyId();
     if (!companyId) return { confirmedToday: 0, confirmedTrend: "—", validated24h: 0, fraudsBlocked: 0, suspiciousReceipts: 0, pendingStatement: 0 };
+    const now = new Date();
+    const luandaDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Luanda",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now);
+    // Angola uses UTC+1 year-round; build exact local-day boundaries for the "Hoje" KPI.
+    const todayStart = new Date(`${luandaDate}T00:00:00+01:00`).toISOString();
+    const tomorrowDate = new Date(new Date(`${luandaDate}T12:00:00+01:00`).getTime() + 24 * 60 * 60 * 1000);
+    const tomorrowLuandaDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Luanda",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(tomorrowDate);
+    const tomorrowStart = new Date(`${tomorrowLuandaDate}T00:00:00+01:00`).toISOString();
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const [
       { data: receipts, error: receiptsError },
+      { data: confirmedReceipts, error: confirmedReceiptsError },
       { count, error: statementsError },
-      { data: matches, error: matchesError },
     ] = await Promise.all([
       supabase.from("receipts").select("amount,status,received_at").eq("company_id", companyId).gte("received_at", since),
+      supabase.from("receipts").select("amount,status").eq("company_id", companyId)
+        .gte("received_at", todayStart).lt("received_at", tomorrowStart).in("status", ["confirmado", "aprovado"]),
       supabase.from("bank_statements").select("id", { count: "exact", head: true }).eq("company_id", companyId).neq("status", "processed"),
-      supabase.from("reconciliations").select("bank_transaction_id").eq("company_id", companyId).eq("status", "conciliado").gte("created_at", since),
     ]);
     if (receiptsError) throw receiptsError;
+    if (confirmedReceiptsError) throw confirmedReceiptsError;
     if (statementsError) throw statementsError;
-    if (matchesError) throw matchesError;
     const rows = receipts ?? [];
-    const transactionIds = (matches ?? []).map((match: any) => match.bank_transaction_id).filter(Boolean);
-    let confirmedToday = 0;
-    if (transactionIds.length) {
-      const { data: transactions, error: transactionError } = await supabase
-        .from("bank_transactions").select("amount").in("id", transactionIds);
-      if (transactionError) throw transactionError;
-      confirmedToday = (transactions ?? []).reduce((sum: number, transaction: any) => sum + Number(transaction.amount), 0);
-    }
+    const confirmedToday = (confirmedReceipts ?? []).reduce(
+      (sum: number, receipt: any) => sum + Number(receipt.amount ?? 0),
+      0,
+    );
     return {
       confirmedToday,
-      confirmedTrend: "Movimentos conciliados · últimas 24h",
+      confirmedTrend: "Comprovativos aprovados · hoje",
       validated24h: rows.filter((r: any) => r.status === "confirmado" || r.status === "aprovado").length,
       fraudsBlocked: rows.filter((r: any) => r.status === "fraude").length,
       suspiciousReceipts: rows.filter((r: any) => ["suspeito", "em_analise", "revisao_manual", "talao_antigo"].includes(r.status)).length,
