@@ -84,8 +84,11 @@ Deno.serve(async (req) => {
     destinationMatches = (bankAccounts ?? []).some((account) => {
       const accountIban = normalize(account.iban);
       const accountPhone = normalize(account.phone_number);
+      const targetName = normalizeName(extraction.beneficiary_name);
+      const accountName = normalizeName(account.holder_name);
       if (targetIban && accountIban && targetIban === accountIban) return true;
       if (targetPhone && accountPhone && targetPhone === accountPhone) return true;
+      if (!targetIban && !targetPhone && targetName && accountName && targetName === accountName) return true;
       return false;
     });
     if (!destinationMatches) reasons.push("Destinatário/IBAN ou número Multicaixa não corresponde a uma conta activa da empresa.");
