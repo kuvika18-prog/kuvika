@@ -90,6 +90,27 @@ async function sendPlanEmail(to: string, name: string, planCode: string, planNam
   return true;
 }
 
+async function sendWhatsAppNotification(companyId: string, phoneNumber: string, message: string): Promise<boolean> {
+  const baseUrl = Deno.env.get("KUVIKA_WHATSAPP_API_URL")?.replace(/\\/$/, "");
+  const token = Deno.env.get("KUVIKA_INTERNAL_API_TOKEN");
+  if (!baseUrl || !token || !phoneNumber) return false;
+  try {
+    const response = await fetch(baseUrl + "/api/internal/whatsapp/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-kuvika-internal-token": token },
+      body: JSON.stringify({ companyId, phoneNumber, message }),
+    });
+    if (!response.ok) {
+      console.warn("[kursinha-webhook] WhatsApp notification could not be delivered", { status: response.status, companyId });
+      return false;
+    }
+    return true;
+  } catch {
+    console.warn("[kursinha-webhook] WhatsApp API unavailable; payment activation remains successful.", { companyId });
+    return false;
+  }
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
   const secret = Deno.env.get("KURSINHA_WEBHOOK_SECRET");
@@ -218,6 +239,13 @@ Deno.serve(async (request: Request) => {
     } else {
       const emailSent = await sendPlanEmail(email, existingNameFallback(buyerName), result.plan_code, planName, amount, `${APP_URL}/login`, false);
       result.email_sent = emailSent;
+    }
+    if (result.subject_type === "company" && result.company_id && phone) {
+      result.whatsapp_notified = await sendWhatsAppNotification(
+        result.company_id,
+        phone,
+        "Olá, " + buyerName + "! O pagamento do plano " + planName + " foi confirmado. O teu plano Kuvika está activo.",
+      );
     }
   }
   return Response.json({ received: true, result });
