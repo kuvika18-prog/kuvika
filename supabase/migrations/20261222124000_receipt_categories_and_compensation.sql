@@ -100,7 +100,9 @@ begin
   on conflict (company_id, lower(name)) do nothing;
   return new;
 end;
-$$;
+$;
+
+revoke all on function private.seed_receipt_categories_for_company() from public, anon, authenticated;
 
 drop trigger if exists trg_seed_receipt_categories on public.companies;
 create trigger trg_seed_receipt_categories after insert on public.companies
