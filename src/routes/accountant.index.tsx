@@ -348,7 +348,7 @@ function AccountantPortal() {
     return sum + (category?.retention_enabled ? Number(receipt.amount ?? 0) * Number(category.retention_rate) / 100 : 0);
   }, 0);
   const monthFraud = monthReceipts.filter(r => r.status === "fraude" || Number(r.fraud_score ?? 0) >= 80).length;
-  const annualTotal = validatedReceipts.filter(r => new Date(r.transaction_at ?? r.received_at).getFullYear() === new Date().getFullYear()).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const annualTotal = validatedReceipts.filter(r => r.compensation_status !== "pending_compensation" && new Date(r.transaction_at ?? r.received_at).getFullYear() === new Date().getFullYear()).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
   const companyConciliation = companies.map(c => {
     const cr = receipts.filter(r => r.company_id === c.id && (r.status === "confirmado" || r.status === "aprovado"));
     const pending = receipts.filter(r => r.company_id === c.id && (r.reconciliation_status === "por_conciliar" || r.status === "pendente"));
