@@ -15,6 +15,11 @@ const AUDIENCES: { id: Audience; label: string }[] = [
 const PLANS: Record<Audience, Plan[]> = {
   empresa: [
     {
+      name: "Gratuito", description: "Experimente a auditoria forense da Kuvika durante 30 dias.",
+      price: "0", featured: false, free: true,
+      features: ["20 validações únicas, sem renovação", "1 número de WhatsApp", "Auditoria forense completa de PDFs", "3 categorias padrão", "Totais recebidos no painel", "Vínculo gratuito com 1 contabilista"],
+    },
+    {
       name: "Básico", description: "Protecção documental e controlo diário para pequenas operações.",
       price: "9.000", featured: false,
       checkoutUrl: "https://pay.kursinha.com/c/6b27d37e3cefb185a3fa6d8c",
@@ -65,7 +70,7 @@ export function PricingSection() {
           </div>
         </Reveal>
         <Reveal className="mt-14">
-          <div className={cn("grid items-stretch gap-6 rounded-[2rem] bg-background p-5 shadow-float sm:p-6 lg:gap-0 lg:p-0 lg:px-4", audience === "empresa" ? "lg:grid-cols-3" : "lg:grid-cols-2 lg:mx-auto lg:max-w-4xl")}>
+          <div className={cn("grid items-stretch gap-6 rounded-[2rem] bg-background p-5 shadow-float sm:p-6 lg:gap-0 lg:p-0 lg:px-4", audience === "empresa" ? "lg:grid-cols-4" : "lg:grid-cols-2 lg:mx-auto lg:max-w-4xl")}>
             {PLANS[audience].map((plan) => <PlanCard key={audience + "-" + plan.name} plan={plan} />)}
           </div>
         </Reveal>
