@@ -85,7 +85,7 @@ values
  '{"forensic_pdf_audit":true,"interbank_compensation_alert":true,"standard_categories":true,"custom_categories":true,"live_spreadsheet":true,"csv_pgc_export":true,"provisional_retention":true,"multiple_whatsapp":true,"branches":true,"multiple_ibans":true,"primavera_export":true,"sage_export":true,"erp_export":true,"dashboard_totals":true}'::jsonb,3,false,true),
 ('accountant_free','contabilista','Contabilista Gratuito','Auditoria de até 5 empresas clientes.',0,0,null,null,null,null,1,5,null,
  '{"csv_export":true,"accountant_audit":true,"pgc_mapping":true,"fiscal_dashboard":true}'::jsonb,0,false,true),
-('accountant_pro','contabilista','Gabinete Pro','Carteira de até 20 empresas.',20000,200000,null,null,null,4,20,null,
+('accountant_pro','contabilista','Gabinete Pro','Carteira de até 20 empresas.',20000,200000,null,null,null,null,4,20,null,
  '{"csv_export":true,"accountant_audit":true,"pgc_mapping":true,"fiscal_dashboard":true,"primavera_export":true,"sage_export":true,"erp_export":true,"advanced_excel_export":true,"whatsapp_pending_alerts":true}'::jsonb,1,true,true)
 on conflict (code) where code is not null do update set
  audience=excluded.audience,nome=excluded.nome,descricao=excluded.descricao,
