@@ -369,18 +369,23 @@ export const supabaseDashboardService: DashboardService = {
       { count, error: statementsError },
     ] = await Promise.all([
       supabase.from("receipts").select("amount,status,received_at").eq("company_id", companyId).gte("received_at", since),
-      supabase.from("receipts").select("amount,status").eq("company_id", companyId)
-        .gte("received_at", todayStart).lt("received_at", tomorrowStart).in("status", ["confirmado", "aprovado"]),
+      // Aprovado hoje deve ser contabilizado pela data de aprovação, não pela data de recepção.
+      // Um PDF recebido ontem e aprovado hoje pertence ao total de hoje.
+      supabase.from("receipts").select("amount,status,received_at,verified_at").eq("company_id", companyId)
+        .in("status", ["confirmado", "aprovado"]),
       supabase.from("bank_statements").select("id", { count: "exact", head: true }).eq("company_id", companyId).neq("status", "processed"),
     ]);
     if (receiptsError) throw receiptsError;
     if (confirmedReceiptsError) throw confirmedReceiptsError;
     if (statementsError) throw statementsError;
     const rows = receipts ?? [];
-    const confirmedToday = (confirmedReceipts ?? []).reduce(
-      (sum: number, receipt: any) => sum + Number(receipt.amount ?? 0),
-      0,
-    );
+    const confirmedToday = (confirmedReceipts ?? []).reduce((sum: number, receipt: any) => {
+      const approvalAt = receipt.verified_at ?? receipt.received_at;
+      if (!approvalAt) return sum;
+      const timestamp = new Date(approvalAt).getTime();
+      if (!Number.isFinite(timestamp) || timestamp < Date.parse(todayStart) || timestamp >= Date.parse(tomorrowStart)) return sum;
+      return sum + Number(receipt.amount ?? 0);
+    }, 0);
     return {
       confirmedToday,
       confirmedTrend: "Comprovativos aprovados · hoje",
@@ -686,7 +691,10 @@ export const supabaseAccountantService: AccountantService = {
     });
     return {
       companyId, year, month, transactions,
-      totalReceived: transactions.reduce((sum, t) => sum + t.amount, 0),
+      totalReceived: transactions.filter((t) => {
+        const source = (receipts ?? []).find((row: any) => row.id === t.id);
+        return source?.status === "confirmado" || source?.status === "aprovado";
+      }).reduce((sum, t) => sum + t.amount, 0),
       totalReconciled: transactions.filter((t) => t.status === "conciliado").reduce((sum, t) => sum + t.amount, 0),
       pendingCount: transactions.filter((t) => t.status === "pendente").length,
       differencesCount: transactions.filter((t) => t.status === "divergencia").length,
