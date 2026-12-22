@@ -76,11 +76,13 @@ declare
   v_amount numeric := nullif(coalesce(v_data#>>'{product,price}', v_data->>'amount'), '')::numeric;
   v_timestamp timestamptz := nullif(p_payload->>'timestamp', '')::timestamptz;
   v_user_id uuid := nullif(p_payload#>>'{_kuvika,user_id}', '')::uuid;
+  v_client_ref text := coalesce(v_data->>'client_reference_id', v_data->>'clientReferenceId', '');
   v_plan public.planos%rowtype;
   v_company public.companies%rowtype;
   v_sub public.subscriptions%rowtype;
   v_tx public.billing_transactions%rowtype;
   v_matches integer := 0;
+  v_company_count integer := 0;
   v_subject text;
 begin
   if v_event not in ('sale.pending','sale.approved','sale.cancelled')
@@ -140,9 +142,16 @@ begin
     v_subject := case when v_plan.audience='contabilista' then 'accountant' else 'company' end;
 
     if v_subject='company' then
-      select * into v_company from public.companies
-       where owner_user_id=v_user_id
-       order by created_at asc limit 1;
+      if v_client_ref <> '' then
+        select * into v_company from public.companies
+         where owner_user_id=v_user_id and id::text=v_client_ref limit 1;
+      end if;
+      if v_company.id is null then
+        select count(*) into v_company_count from public.companies where owner_user_id=v_user_id;
+        if v_company_count=1 then
+          select * into v_company from public.companies where owner_user_id=v_user_id limit 1;
+        end if;
+      end if;
       if v_company.id is null then
         update public.billing_transactions set status='unmatched',processed_at=now(),updated_at=now()
          where id=v_tx.id;
