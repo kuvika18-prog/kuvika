@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { AppShell } from "@/components/layout/app-shell";
 import { supabase } from "@/lib/supabase";
+import { PasswordSetupGuard } from "@/components/auth/password-setup-guard";
 
 export const Route = createFileRoute("/app")({
   beforeLoad: async () => {
@@ -19,5 +20,5 @@ export const Route = createFileRoute("/app")({
     }
   },
   head: () => ({ meta: [{ name: "robots", content: "noindex" }] }),
-  component: () => <AppShell portal="empresa" />,
+  component: () => <PasswordSetupGuard><AppShell portal="empresa" /></PasswordSetupGuard>,
 });
