@@ -8,6 +8,7 @@ import {
   AlertTriangle, Download, MessageCircle, Plus, Save
 } from "lucide-react";
 import { strToU8, zipSync } from "fflate";
+import { ReceiptsSpreadsheet } from "@/components/accountant/receipts-spreadsheet";
 
 const API_BASE_URL = ((import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\/$/, "");
 
@@ -23,10 +24,11 @@ type Receipt = {
   transaction_at: string | null; received_at: string; status: string; reconciliation_status: string;
   file_path: string | null; file_name: string | null; mime_type?: string | null; originator_name: string | null;
   beneficiary_name: string | null; receipt_payer_name: string | null; whatsapp_sender_name: string | null;
-  reference: string | null; fraud_score: number | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean;
+  reference: string | null; fraud_score: number | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean; category_id?: string | null; source_bank_code?: string | null; destination_bank_code?: string | null; compensation_status?: string | null; estimated_settlement_from?: string | null; estimated_settlement_until?: string | null;
 };
 type Rule = { id: string; company_id: string; match_keyword: string; pgc_account_code: string; pgc_account_name: string; tax_type: string | null; is_active: boolean; priority: number };
 type Annotation = { id: string; company_id: string; bank_transaction_id: string | null; receipt_id: string | null; pgc_account_code: string | null; pgc_account_name: string | null; retencao_fonte: boolean; retencao_taxa: number | null; retencao_valor: number | null; valor_bruto: number | null; valor_liquido: number | null; retencao_confirmada: boolean };
+type ReceiptCategory = { id: string; company_id: string; name: string; pgc_root_code: string; retention_enabled: boolean; retention_rate: number; is_active: boolean };
 
 const money = (value: number | null | undefined) => new Intl.NumberFormat("pt-AO", { maximumFractionDigits: 2 }).format(Number(value || 0)) + " Kz";
 const dateLabel = (value: string | null | undefined) => value ? new Date(value).toLocaleDateString("pt-AO") : "—";
@@ -110,6 +112,7 @@ function AccountantPortal() {
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [receiptCategories, setReceiptCategories] = useState<ReceiptCategory[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
   const [pgcMappings, setPgcMappings] = useState<any[]>([]);
@@ -205,23 +208,25 @@ function AccountantPortal() {
         ? selectedCompanyId : (companyIds[0] ?? "all");
       setSelectedCompanyId(nextSelected);
       if (!companyIds.length) {
-        setTransactions([]); setReceipts([]); setRules([]); setAnnotations([]); setRequests([]);
+        setTransactions([]); setReceipts([]); setReceiptCategories([]); setRules([]); setAnnotations([]); setRequests([]);
         setFiscalProfiles([]); setBankAccounts([]); setPgcMappings([]);
         return;
       }
-      const [tx, rc, ru, an, rq, fp, ba, pg] = await Promise.all([
+      const [tx, rc, ru, an, rq, fp, ba, pg, cats] = await Promise.all([
         supabase.from("bank_transactions").select("id,company_id,bank_code,transaction_at,sender_name,description,reference,amount,currency_code").in("company_id", companyIds).order("transaction_at", { ascending: false }).limit(1500),
-        supabase.from("receipts").select("id,company_id,bank_code,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,mime_type,originator_name,beneficiary_name,receipt_payer_name,whatsapp_sender_name,reference,fraud_score,fiscal_nif,fiscal_invoice_number,is_archived,closing_id,is_extemporaneous,verified_at").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
+        supabase.from("receipts").select("id,company_id,bank_code,source_bank_code,destination_bank_code,compensation_status,estimated_settlement_from,estimated_settlement_until,category_id,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,mime_type,originator_name,beneficiary_name,receipt_payer_name,whatsapp_sender_name,reference,fraud_score,fiscal_nif,fiscal_invoice_number,is_archived,closing_id,is_extemporaneous,verified_at").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
         supabase.from("pgc_classification_rules").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id).order("priority"),
         supabase.from("contabilista_lancamentos").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id),
         supabase.from("solicitacoes_contabilista").select("*").eq("contabilista_id", auth.user.id).order("created_at", { ascending: false }).limit(500),
         supabase.from("company_fiscal_profiles").select("*").eq("contabilista_id", auth.user.id).in("company_id", companyIds),
         supabase.from("bank_accounts").select("id,company_id,bank_code,holder_name,iban,is_active").in("company_id", companyIds).eq("is_active", true),
-        supabase.from("pgc_accounts").select("id,company_id,bank_account_id,account_code,account_name,is_active").eq("accountant_user_id", auth.user.id).in("company_id", companyIds)
+        supabase.from("pgc_accounts").select("id,company_id,bank_account_id,account_code,account_name,is_active").eq("accountant_user_id", auth.user.id).in("company_id", companyIds),
+        supabase.from("receipt_categories").select("id,company_id,name,pgc_root_code,retention_enabled,retention_rate,is_active").in("company_id", companyIds).eq("is_active", true).order("sort_order")
       ]);
-      for (const result of [tx, rc, ru, an, rq, fp, ba, pg]) if (result.error) throw result.error;
+      for (const result of [tx, rc, ru, an, rq, fp, ba, pg, cats]) if (result.error) throw result.error;
       setTransactions((tx.data ?? []) as Transaction[]);
       setReceipts((rc.data ?? []) as Receipt[]);
+      setReceiptCategories((cats.data ?? []) as ReceiptCategory[]);
       setRules((ru.data ?? []) as Rule[]);
       setAnnotations((an.data ?? []) as Annotation[]);
       setRequests(rq.data ?? []);
@@ -280,6 +285,7 @@ function AccountantPortal() {
       channel = supabase.channel(`accountant-portal-${userId}-${crypto.randomUUID()}`);
       channel
         .on("postgres_changes", { event: "*", schema: "public", table: "receipts" }, () => { if (active) void load(); })
+        .on("postgres_changes", { event: "*", schema: "public", table: "receipt_categories" }, () => { if (active) void load(); })
         .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => { if (active) void load(); })
         .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients" }, () => { if (active) void load(); })
         .on("postgres_changes", { event: "*", schema: "public", table: "bank_transactions" }, () => { if (active) void load(); })
@@ -336,9 +342,13 @@ function AccountantPortal() {
   const monthReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && new Date(r.transaction_at ?? r.received_at) >= monthStart && new Date(r.transaction_at ?? r.received_at) < monthEnd);
   const validatedReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && (r.status === "confirmado" || r.status === "aprovado"));
   const monthValidated = monthReceipts.filter(r => r.status === "confirmado" || r.status === "aprovado");
-  const monthTotal = monthValidated.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const monthTotal = monthValidated.filter(r => r.compensation_status !== "pending_compensation").reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const monthPotentialRetention = monthValidated.reduce((sum, receipt) => {
+    const category = receiptCategories.find(item => item.id === receipt.category_id && item.company_id === receipt.company_id);
+    return sum + (category?.retention_enabled ? Number(receipt.amount ?? 0) * Number(category.retention_rate) / 100 : 0);
+  }, 0);
   const monthFraud = monthReceipts.filter(r => r.status === "fraude" || Number(r.fraud_score ?? 0) >= 80).length;
-  const annualTotal = validatedReceipts.filter(r => new Date(r.transaction_at ?? r.received_at).getFullYear() === new Date().getFullYear()).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const annualTotal = validatedReceipts.filter(r => r.compensation_status !== "pending_compensation" && new Date(r.transaction_at ?? r.received_at).getFullYear() === new Date().getFullYear()).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
   const companyConciliation = companies.map(c => {
     const cr = receipts.filter(r => r.company_id === c.id && (r.status === "confirmado" || r.status === "aprovado"));
     const pending = receipts.filter(r => r.company_id === c.id && (r.reconciliation_status === "por_conciliar" || r.status === "pendente"));
@@ -619,7 +629,8 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
       {tab==="fiscal" && !companies.length && !accountantCodeCopied && <section className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3"><div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-amber-100 text-amber-800"><AlertTriangle className="size-4"/></div><div><p className="text-sm font-semibold text-amber-950">A sua carteira ainda não tem empresas vinculadas</p><p className="mt-1 text-sm text-amber-800">O Radar Fiscal está pronto. Assim que uma empresa concluir o vínculo, os comprovativos, alertas e totais aparecerão aqui. Consulte o seu código em Configurações para o partilhar com os clientes.</p></div></section>}
       {tab==="fiscal" && <div className="space-y-5">{!companies.length && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">O Radar Fiscal está pronto. Assim que uma empresa concluir o vínculo, os comprovativos, alertas e totais aparecerão aqui.</div>}
         <div className="grid gap-4 md:grid-cols-2">{([{name:"Retenção provisória — Imposto Industrial (6,5%)",date:obligationDate("retencao"),note:"Art. 67.º: entrega pela entidade pagadora até ao último dia útil do mês seguinte"},{name:"Liquidação definitiva — Imposto Industrial",date:obligationDate(regime==="regime_simplificado"?"industrial_simplificado":"industrial_geral"),note:regime==="regime_simplificado"?"Regime Simplificado · último dia útil de Abril":"Regime Geral · último dia útil de Maio"}] as const).map(o=><section key={o.name} className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex items-center justify-between"><p className="text-sm font-semibold">{o.name}</p><CalendarClock className="size-5 text-emerald-600"/></div><p className="mt-3 text-3xl font-bold tabular-nums">{Math.max(0,countdown(o.date))}<span className="ml-1 text-sm font-medium text-slate-500">dias</span></p><p className="mt-1 text-xs text-slate-500">{o.note} · {dateLabel(o.date.toISOString())}</p></section>)}</div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Metric title="Total recebido no mês" value={money(monthTotal)} icon={Wallet}/><Metric title="Comprovativos validados" value={String(monthValidated.length)} icon={ShieldCheck}/><Metric title="Retenção potencial (referência 6,5%)" value={money(monthTotal * 0.065)} icon={Activity}/><Metric title="Pendências fiscais" value={String(monthReceipts.filter(r => !(r.status === "confirmado" || r.status === "aprovado") || !r.fiscal_nif || !r.fiscal_invoice_number).length)} icon={AlertTriangle}/></div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Metric title="Total recebido no mês" value={money(monthTotal)} icon={Wallet}/><Metric title="Comprovativos validados" value={String(monthValidated.length)} icon={ShieldCheck}/><Metric title="Retenção potencial (referência 6,5%)" value={money(monthPotentialRetention)} icon={Activity}/><Metric title="Pendências fiscais" value={String(monthReceipts.filter(r => !(r.status === "confirmado" || r.status === "aprovado") || !r.fiscal_nif || !r.fiscal_invoice_number).length)} icon={AlertTriangle}/></div>
+        <ReceiptsSpreadsheet receipts={monthReceipts} categories={receiptCategories.filter(category => selectedCompanyId === "all" || category.company_id === selectedCompanyId)} month={selectedMonth} companyName={selectedCompany?.trade_name ?? "carteira"} />
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Conciliação da carteira</h2><div className="mt-4 space-y-4">{visibleCompanyConciliation.map(c=><div key={c.id}><div className="mb-1 flex justify-between gap-3 text-sm"><span className="font-medium">{c.trade_name}</span><span className="tabular-nums">{c.percentage}% · {c.pending} pendência(s)</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{width:c.percentage+"%"}}/></div></div>)}</div></section>
         <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h2 className="font-semibold">Regras legais de retenção — validação obrigatória</h2><p className="mt-2">A taxa de 6,5% do artigo 67.º do Código do Imposto Industrial não se aplica automaticamente a qualquer transferência ou entrada bancária. Refere-se a prestações de serviços de sujeitos passivos de Imposto Industrial com sede, direcção efectiva ou estabelecimento estável em Angola. A entidade pagadora do serviço é responsável pela liquidação e entrega.</p><p className="mt-2">A base é o valor global do serviço, excluindo matérias-primas, peças ou materiais necessários devidamente documentados. Não estão abrangidos, entre outros, serviços educativos, médico-sanitários, transportes de passageiros, intermediação financeira/seguradora, hotelaria e telecomunicações, nem prestações cujo valor integral não ultrapasse 20.000 Kz. Existem regras especiais, incluindo autofacturação.</p><p className="mt-2">Para apurar, exigir factura/documento equivalente, NIF e enquadramento fiscal do fornecedor, descrição do serviço, valor e discriminação dos materiais, prova da retenção e mapa legal. O detector matemático abaixo é apenas um alerta para revisão e nunca calcula imposto devido.</p><p className="mt-3 font-semibold">Fontes legais consultadas:</p><ul className="mt-1 list-disc pl-5"><li><a className="underline" href="https://legislangola.ao/codigo-imposto-industrial/artigo/67" target="_blank" rel="noreferrer">Código do Imposto Industrial, artigo 67.º (Lei n.º 26/20)</a></li><li><a className="underline" href="https://portaldocontribuinte.minfin.gov.ao/impostos-e-taxas/imposto-industrial" target="_blank" rel="noreferrer">Portal do Contribuinte — Imposto Industrial (AGT)</a></li></ul></section><p className="text-xs text-slate-500">Os prazos exibidos são calculados pelo calendário civil e fins-de-semana; feriados, alterações legislativas, regimes especiais e instruções da AGT podem alterar a data aplicável. Confirmar no Portal do Contribuinte antes da submissão.</p>
       </div>}
