@@ -9,9 +9,8 @@ comment on column public.profiles.needs_password_setup is
 create or replace function private.kuvika_guard_password_setup_flag()
 returns trigger
 language plpgsql
-security definer
 set search_path = ''
-as $$
+as $
 begin
   if new.needs_password_setup is distinct from old.needs_password_setup
      and current_user not in ('postgres', 'service_role') then
