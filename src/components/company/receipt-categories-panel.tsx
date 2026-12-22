@@ -116,7 +116,7 @@ export function ReceiptCategoriesPanel({ companyId }: { companyId: string }) {
           {categories.map((category) => (
             <div key={category.id} className="grid gap-3 p-3 md:grid-cols-[1.3fr_1fr_auto_auto] md:items-center">
               <div>
-                <input aria-label="Nome da categoria" value={category.name} onChange={(event) => setCategories((old) => old.map((item) => item.id === category.id ? { ...item, name: event.target.value } : item))} onBlur={(event) => { if (event.target.value.trim() && event.target.value !== category.name) void update(category, { name: event.target.value.trim() }); }} className="w-full rounded border border-transparent px-2 py-1 text-sm font-semibold hover:border-slate-200 focus:border-slate-300" />
+                <input aria-label="Nome da categoria" value={category.name} onChange={(event) => setCategories((old) => old.map((item) => item.id === category.id ? { ...item, name: event.target.value } : item))} onBlur={(event) => { if (event.target.value.trim()) void update(category, { name: event.target.value.trim() }); }} className="w-full rounded border border-transparent px-2 py-1 text-sm font-semibold hover:border-slate-200 focus:border-slate-300" />
                 <p className="px-2 text-xs text-slate-500">{category.is_system ? "Categoria padrão" : "Categoria personalizada"}</p>
               </div>
               <select value={category.pgc_root_code} onChange={(event) => { const root = ROOTS.find((item) => item.code === event.target.value)!; void update(category, { pgc_root_code: root.code, pgc_root_name: root.name }); }} className="rounded-lg border px-3 py-2 text-sm">
