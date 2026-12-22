@@ -374,8 +374,7 @@ begin
      where id=v_tx.company_id;
   end if;
   return jsonb_build_object('ok',true,'cancelled',true,'sale_id',v_sale);
-end $function$
-
+end $function$;
 
 revoke all on function private.kuvika_process_kursinha_event(jsonb) from public, anon, authenticated;
 grant execute on function private.kuvika_process_kursinha_event(jsonb) to service_role;
