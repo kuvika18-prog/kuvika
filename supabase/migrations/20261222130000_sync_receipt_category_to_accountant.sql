@@ -36,15 +36,18 @@ begin
   v_estimated_retention := round(new.amount * v_rate / 100, 2);
 
   for v_accountant in
-    select ac.accountant_user_id from public.accountant_clients ac
+    select ac.accountant_user_id as user_id from public.accountant_clients ac
     where ac.company_id = new.company_id and ac.status = 'active'
+    union
+    select cm.user_id from public.company_members cm
+    where cm.company_id = new.company_id and cm.role = 'accountant' and cm.link_status = 'ativo'
   loop
     insert into public.contabilista_lancamentos (
       company_id, contabilista_id, receipt_id, pgc_account_code, pgc_account_name,
       tax_type, retencao_fonte, retencao_taxa, retencao_valor,
       valor_bruto, valor_liquido, retencao_confirmada, observacoes
     ) values (
-      new.company_id, v_accountant.accountant_user_id, new.id,
+      new.company_id, v_accountant.user_id, new.id,
       v_category.pgc_root_code, v_category.name,
       case when v_category.retention_enabled then 'RETENCAO_II_PROVISORIA' else null end,
       false,
