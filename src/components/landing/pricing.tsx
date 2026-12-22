@@ -1,6 +1,7 @@
 import { motion } from "framer-motion";
 import { Check } from "lucide-react";
 import { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
 import { Reveal, SectionHeading } from "./sections";
 
@@ -72,18 +73,18 @@ export function PricingSection() {
         </Reveal>
         <Reveal className="mt-14">
           <div className={cn("grid items-stretch gap-6 rounded-[2rem] bg-background p-5 shadow-float sm:p-6 lg:gap-0 lg:p-0 lg:px-4", audience === "empresa" ? "lg:grid-cols-4" : "lg:grid-cols-1 lg:mx-auto lg:max-w-xl")}>
-            {PLANS[audience].map((plan) => <PlanCard key={audience + "-" + plan.name} plan={plan} />)}
+            {PLANS[audience].map((plan) => <PlanCard key={audience + "-" + plan.name} plan={plan} audience={audience} />)}
           </div>
         </Reveal>
         <p className="mx-auto mt-10 max-w-3xl text-center text-xs leading-5 text-muted-foreground">
-          Valores em Kwanzas. Para ativação automática, utilize no checkout o mesmo e-mail da sua conta Kuvika. O plano Gabinete Pro é o único plano pago apresentado para contabilistas; o checkout será ligado após disponibilização do link Kursinha.
+          Valores em Kwanzas. Para activação automática, utilize o mesmo e-mail da sua conta Kuvika no checkout. Para o Gabinete Pro, crie primeiro a conta de contabilista, confirme o e-mail e conclua o pagamento a partir do portal.
         </p>
       </div>
     </section>
   );
 }
 
-function PlanCard({ plan }: { plan: Plan }) {
+function PlanCard({ plan, audience }: { plan: Plan; audience: Audience }) {
   const featured = plan.featured;
   return (
     <motion.article className={cn("relative flex h-full flex-col rounded-3xl p-7 sm:p-8",
@@ -107,6 +108,10 @@ function PlanCard({ plan }: { plan: Plan }) {
         </a>
       ) : plan.free ? (
         <a href="/register" className="mt-8 inline-flex h-12 items-center justify-center rounded-full bg-success-soft px-6 text-sm font-semibold text-brand-hover hover:bg-brand hover:text-primary-foreground">Criar conta gratuita</a>
+      ) : audience === "contabilista" ? (
+        <Link to="/register" search={{ perfil: "contabilista" }} className="mt-8 inline-flex h-12 items-center justify-center rounded-full bg-brand px-6 text-sm font-semibold text-primary-foreground transition-colors hover:bg-brand-hover">
+          Criar conta de contabilista
+        </Link>
       ) : (
         <span aria-disabled="true" className="mt-8 inline-flex h-12 items-center justify-center rounded-full border border-border px-6 text-sm font-semibold text-muted-foreground">Checkout em configuração</span>
       )}
