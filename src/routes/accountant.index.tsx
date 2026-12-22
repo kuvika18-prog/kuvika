@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { PasswordSetupGuard } from "@/components/auth/password-setup-guard";
 import { toast } from "sonner";
 import {
   Activity, Building2, CalendarClock, FileSpreadsheet, FileText, UserCircle,
@@ -106,7 +107,7 @@ export const Route = createFileRoute("/accountant/")({
     if (error) throw error;
     if (profile?.needs_password_setup) throw redirect({ to: "/definir-senha", replace: true });
   },
-  component: AccountantPortal,
+  component: () => <PasswordSetupGuard><AccountantPortal /></PasswordSetupGuard>,
 });
 
 function AccountantPortal() {
