@@ -39,6 +39,8 @@ type Row = {
   retention: number;
   net: number;
   status: string;
+  companyId: string;
+  categoryId: string | null;
 };
 
 function safeName(value: string) {
@@ -86,12 +88,17 @@ function makeXlsx(rows: Row[], headers: string[]) {
 }
 
 export function ReceiptsSpreadsheet({
-  receipts, categories, month, companyName,
+  receipts, categories, month, companyName, editable = false, saving = false,
+  onCategoryChange, onAuthorizeExport,
 }: {
   receipts: SpreadsheetReceipt[];
   categories: SpreadsheetCategory[];
   month: string;
   companyName: string;
+  editable?: boolean;
+  saving?: boolean;
+  onCategoryChange: (receiptId: string, categoryId: string | null) => Promise<void>;
+  onAuthorizeExport: () => Promise<boolean>;
 }) {
   const categoryMap = new Map(categories.map((category) => [category.id, category]));
   const rows: Row[] = receipts
@@ -112,6 +119,7 @@ export function ReceiptsSpreadsheet({
         bank: (receipt.source_bank_code || "Origem não identificada") + " → " + (receipt.destination_bank_code || receipt.bank_code || "Destino não identificado"),
         category: category ? category.name + " / PGC " + category.pgc_root_code : "Sem categoria atribuída",
         amount, retention, net: Math.round((amount - retention) * 100) / 100, status,
+        companyId: receipt.company_id, categoryId: receipt.category_id ?? null,
       };
     });
   const totals = rows.reduce((sum, row) => ({
@@ -120,14 +128,16 @@ export function ReceiptsSpreadsheet({
   const headers = ["Data", "Hora", "Nome do Ordenante/Cliente", "Banco Identificado (Origem → Destino)", "Categoria / Conta PGC", "Valor Transferido (Kz)", "Descontos / Retenção (Kz)", "Valor Líquido (Kz)", "Status"];
   const fmt = (value: number) => new Intl.NumberFormat("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    if (!(await onAuthorizeExport())) return;
     const body = rows.map((row) => [
       row.date, row.time, row.customer, row.bank, row.category, fmt(row.amount), fmt(row.retention), fmt(row.net), row.status,
     ]);
     const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...body.map((row) => row.map(csvCell).join(";"))].join("\r\n");
     download(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-comprovativos-" + safeName(companyName) + "-" + month + ".csv");
   };
-  const exportXlsx = () => {
+  const exportXlsx = async () => {
+    if (!(await onAuthorizeExport())) return;
     const bytes = makeXlsx(rows, headers);
     const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     download(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-comprovativos-" + safeName(companyName) + "-" + month + ".xlsx");
@@ -156,7 +166,7 @@ export function ReceiptsSpreadsheet({
               <td className="border border-slate-200 px-3 py-2 tabular-nums">{row.time}</td>
               <td className="border border-slate-200 px-3 py-2">{row.customer}</td>
               <td className="border border-slate-200 px-3 py-2">{row.bank}</td>
-              <td className="border border-slate-200 px-3 py-2">{row.category}</td>
+              <td className="border border-slate-200 px-3 py-2">{editable ? <select aria-label={"Categoria do comprovativo " + row.id} disabled={saving} value={row.categoryId ?? ""} onChange={event => void onCategoryChange(row.id, event.target.value || null)} className="max-w-[240px] rounded-md border border-slate-200 bg-white px-2 py-1.5"><option value="">Sem categoria atribuída</option>{categories.filter(category => category.company_id === row.companyId).map(category => <option key={category.id} value={category.id}>{category.name} / PGC {category.pgc_root_code}</option>)}</select> : row.category}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.amount)}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.retention)}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.net)}</td>

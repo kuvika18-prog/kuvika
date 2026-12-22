@@ -13,7 +13,7 @@ import { ReceiptsSpreadsheet } from "@/components/accountant/receipts-spreadshee
 
 const API_BASE_URL = ((import.meta.env["VITE_API_BASE_URL"] as string | undefined) ?? "https://kuvika-baiyler-whapp-production.up.railway.app").replace(/\/$/, "");
 
-type Tab = "fiscal" | "companies" | "reconciliation" | "requests" | "reports" | "partner" | "settings";
+type Tab = "fiscal" | "companies" | "reconciliation" | "requests" | "spreadsheet" | "reports" | "partner" | "settings";
 type Company = { id: string; trade_name: string; nif: string; owner_user_id: string };
 type Transaction = {
   id: string; company_id: string; bank_code: string; transaction_at: string;
@@ -147,7 +147,6 @@ function AccountantPortal() {
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [upgradeReason, setUpgradeReason] = useState("");
   const [upgradePlanCode, setUpgradePlanCode] = useState("accountant_pro");
-  const [onboardingPrompted, setOnboardingPrompted] = useState(false);
   const [erpLayout, setErpLayout] = useState<"primavera" | "sage" | "phc" | "universal">("universal");
   const [accountantCodeCopied, setAccountantCodeCopied] = useState(false);
   const [settingsForm, setSettingsForm] = useState({ full_name: "", professional_name: "", office: "", phone: "", ocpca_number: "", payout_iban: "", avatar_url: "" });
@@ -251,15 +250,6 @@ function AccountantPortal() {
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    if (!loading && profile?.role === "contabilista" && !subscription && !onboardingPrompted) {
-      setUpgradeReason("A tua conta de contabilista está criada. Para desbloquear o gabinete e gerir até 20 empresas, activa o Gabinete Pro por 20.000 Kz/mês.");
-      setUpgradePlanCode("accountant_pro");
-      setUpgradeOpen(true);
-      setOnboardingPrompted(true);
-    }
-  }, [loading, profile, subscription, onboardingPrompted]);
-
-  useEffect(() => {
     if (!userId) return;
     let active = true;
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -331,7 +321,7 @@ function AccountantPortal() {
   useEffect(() => {
     const onSection = (event: Event) => {
       const section = (event as CustomEvent<Tab>).detail;
-      if (["fiscal", "companies", "reconciliation", "requests", "reports", "partner", "settings"].includes(section)) setTab(section);
+      if (["fiscal", "companies", "reconciliation", "requests", "spreadsheet", "reports", "partner", "settings"].includes(section)) setTab(section);
     };
     window.addEventListener("kuvika:accountant-tab", onSection);
     return () => window.removeEventListener("kuvika:accountant-tab", onSection);
@@ -533,23 +523,65 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
     return Object.fromEntries(exportHeaders.map((header,index) => [header,values[index]]));
   });
 
+  async function authorizeAccountantExport() {
+    if (!selectedCompany) {
+      toast.error("Seleccione uma única empresa antes de exportar.");
+      return false;
+    }
+    const { data, error } = await supabase.rpc("kuvika_authorize_accountant_export", {
+      p_company_id: selectedCompany.id,
+      p_month: selectedMonth + "-01",
+    });
+    if (error) {
+      toast.error(error.message || "O servidor não autorizou esta exportação.");
+      return false;
+    }
+    if (!(data as { authorized?: boolean } | null)?.authorized) {
+      toast.error("Não tem autorização activa para exportar os dados desta empresa.");
+      return false;
+    }
+    return true;
+  }
+
+  async function saveReceiptCategory(receiptId: string, categoryId: string | null): Promise<void> {
+    if (!selectedCompany) {
+      toast.error("Seleccione uma empresa antes de editar a planilha.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const { error } = await supabase.rpc("kuvika_accountant_update_receipt_category", {
+        p_company_id: selectedCompany.id,
+        p_receipt_id: receiptId,
+        p_category_id: categoryId,
+      });
+      if (error) throw error;
+      toast.success("Categoria do comprovativo actualizada.");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível actualizar a categoria.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function exportXlsx() {
-    if (!companies.length) return toast.error("Vincule uma empresa antes de exportar movimentos.");
-    if (!featureAllowed("primavera_export", "Exportação Excel Primavera/Sage/PHC")) return;
+    if (!selectedCompany) return toast.error("Seleccione uma única empresa antes de exportar movimentos.");
+    if (!(await authorizeAccountantExport())) return;
     const data = makeXlsx(exportRows as Record<string, unknown>[], [...exportHeaders]);
     const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
     downloadBlob(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), "kuvika-erp-" + selectedMonth + ".xlsx");
   }
-  function exportCsv() {
-    if (!companies.length) return toast.error("Vincule uma empresa antes de exportar movimentos.");
-    if (!featureAllowed("csv_export", "Exportação CSV")) return;
+  async function exportCsv() {
+    if (!selectedCompany) return toast.error("Seleccione uma única empresa antes de exportar movimentos.");
+    if (!(await authorizeAccountantExport())) return;
     const headers = [...exportHeaders];
     const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...exportRows.map(row => headers.map(h => csvCell((row as any)[h])).join(";"))].join("\r\n");
     downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-erp-" + selectedMonth + ".csv");
   }
-  function exportPdf() {
-    if (!companies.length) return toast.error("Vincule uma empresa antes de gerar relatórios.");
-    if (!featureAllowed("pdf_reports", "Relatório PDF")) return;
+  async function exportPdf() {
+    if (!selectedCompany) return toast.error("Seleccione uma única empresa antes de gerar relatórios.");
+    if (!(await authorizeAccountantExport())) return;
     const retained = annotations.filter(a => a.company_id === selectedCompany?.id && a.retencao_fonte && monthTransactions.some(t => t.id === a.bank_transaction_id)).reduce((sum,a) => sum + Number(a.retencao_valor ?? 0),0);
     const bankTotals = new Map<string,number>();
     monthValidated.forEach(r => bankTotals.set(r.bank_code || "Não identificado", (bankTotals.get(r.bank_code || "Não identificado") || 0) + Number(r.amount ?? 0)));
@@ -592,8 +624,8 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
   }
 
   async function exportZip() {
-    if (!companies.length) return toast.error("Vincule uma empresa antes de gerar o pacote fiscal.");
-    if (!featureAllowed("fiscal_zip", "Pacote Fiscal ZIP")) return;
+    if (!selectedCompany) return toast.error("Seleccione uma única empresa antes de gerar o pacote fiscal.");
+    if (!(await authorizeAccountantExport())) return;
     const zipFiles: Record<string, Uint8Array> = {};
     const docs = monthReceipts.filter(r => !!r.file_path);
     if (!docs.length) return toast.error("Não existem comprovativos originais identificados neste mês.");
@@ -636,7 +668,7 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
     <main className="mx-auto max-w-[1600px] p-4 md:p-7">
       <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {tab === "fiscal" && <label className="flex items-center gap-2 text-sm font-medium text-slate-600">Empresa<select aria-label="Empresa seleccionada para o portal contabilista" disabled={!companies.length} value={selectedCompanyId || "all"} onChange={e=>setSelectedCompanyId(e.target.value)} className="max-w-[260px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><option value="all">Todas as empresas</option>{companies.map(c=><option key={c.id} value={c.id}>{c.trade_name}</option>)}</select></label>}
+        {(tab === "fiscal" || tab === "spreadsheet" || tab === "reports") && <label className="flex items-center gap-2 text-sm font-medium text-slate-600">Empresa<select aria-label="Empresa seleccionada para o portal contabilista" disabled={!companies.length} value={selectedCompanyId || "all"} onChange={e=>setSelectedCompanyId(e.target.value)} className="max-w-[260px] rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"><option value="all" disabled={tab !== "fiscal"}>Todas as empresas</option>{companies.map(c=><option key={c.id} value={c.id}>{c.trade_name}</option>)}</select></label>}
         <button onClick={() => void load()} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium hover:bg-slate-50"><RefreshCw className="size-4"/> Actualizar</button>
       </div>
       {tab==="fiscal" && <section className="grid gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
@@ -650,10 +682,25 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
       {tab==="fiscal" && <div className="space-y-5">{!companies.length && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">O Radar Fiscal está pronto. Assim que uma empresa concluir o vínculo, os comprovativos, alertas e totais aparecerão aqui.</div>}
         <div className="grid gap-4 md:grid-cols-2">{([{name:"Retenção provisória — Imposto Industrial (6,5%)",date:obligationDate("retencao"),note:"Art. 67.º: entrega pela entidade pagadora até ao último dia útil do mês seguinte"},{name:"Liquidação definitiva — Imposto Industrial",date:obligationDate(regime==="regime_simplificado"?"industrial_simplificado":"industrial_geral"),note:regime==="regime_simplificado"?"Regime Simplificado · último dia útil de Abril":"Regime Geral · último dia útil de Maio"}] as const).map(o=><section key={o.name} className="rounded-xl border border-slate-200 bg-white p-5"><div className="flex items-center justify-between"><p className="text-sm font-semibold">{o.name}</p><CalendarClock className="size-5 text-emerald-600"/></div><p className="mt-3 text-3xl font-bold tabular-nums">{Math.max(0,countdown(o.date))}<span className="ml-1 text-sm font-medium text-slate-500">dias</span></p><p className="mt-1 text-xs text-slate-500">{o.note} · {dateLabel(o.date.toISOString())}</p></section>)}</div>
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Metric title="Total recebido no mês" value={money(monthTotal)} icon={Wallet}/><Metric title="Comprovativos validados" value={String(monthValidated.length)} icon={ShieldCheck}/><Metric title="Retenção potencial (referência 6,5%)" value={money(monthPotentialRetention)} icon={Activity}/><Metric title="Pendências fiscais" value={String(monthReceipts.filter(r => !(r.status === "confirmado" || r.status === "aprovado") || !r.fiscal_nif || !r.fiscal_invoice_number).length)} icon={AlertTriangle}/></div>
-        <ReceiptsSpreadsheet receipts={monthReceipts} categories={receiptCategories.filter(category => selectedCompanyId === "all" || category.company_id === selectedCompanyId)} month={selectedMonth} companyName={selectedCompany?.trade_name ?? "carteira"} />
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Conciliação da carteira</h2><div className="mt-4 space-y-4">{visibleCompanyConciliation.map(c=><div key={c.id}><div className="mb-1 flex justify-between gap-3 text-sm"><span className="font-medium">{c.trade_name}</span><span className="tabular-nums">{c.percentage}% · {c.pending} pendência(s)</span></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-500" style={{width:c.percentage+"%"}}/></div></div>)}</div></section>
         <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-950"><h2 className="font-semibold">Regras legais de retenção — validação obrigatória</h2><p className="mt-2">A taxa de 6,5% do artigo 67.º do Código do Imposto Industrial não se aplica automaticamente a qualquer transferência ou entrada bancária. Refere-se a prestações de serviços de sujeitos passivos de Imposto Industrial com sede, direcção efectiva ou estabelecimento estável em Angola. A entidade pagadora do serviço é responsável pela liquidação e entrega.</p><p className="mt-2">A base é o valor global do serviço, excluindo matérias-primas, peças ou materiais necessários devidamente documentados. Não estão abrangidos, entre outros, serviços educativos, médico-sanitários, transportes de passageiros, intermediação financeira/seguradora, hotelaria e telecomunicações, nem prestações cujo valor integral não ultrapasse 20.000 Kz. Existem regras especiais, incluindo autofacturação.</p><p className="mt-2">Para apurar, exigir factura/documento equivalente, NIF e enquadramento fiscal do fornecedor, descrição do serviço, valor e discriminação dos materiais, prova da retenção e mapa legal. O detector matemático abaixo é apenas um alerta para revisão e nunca calcula imposto devido.</p><p className="mt-3 font-semibold">Fontes legais consultadas:</p><ul className="mt-1 list-disc pl-5"><li><a className="underline" href="https://legislangola.ao/codigo-imposto-industrial/artigo/67" target="_blank" rel="noreferrer">Código do Imposto Industrial, artigo 67.º (Lei n.º 26/20)</a></li><li><a className="underline" href="https://portaldocontribuinte.minfin.gov.ao/impostos-e-taxas/imposto-industrial" target="_blank" rel="noreferrer">Portal do Contribuinte — Imposto Industrial (AGT)</a></li></ul></section><p className="text-xs text-slate-500">Os prazos exibidos são calculados pelo calendário civil e fins-de-semana; feriados, alterações legislativas, regimes especiais e instruções da AGT podem alterar a data aplicável. Confirmar no Portal do Contribuinte antes da submissão.</p>
       </div>}
+      {tab==="spreadsheet" && <section className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+          <div><h2 className="font-semibold">Planilha de Comprovativos</h2><p className="mt-1 text-sm text-slate-500">Consulte e classifique comprovativos validados da empresa seleccionada. As alterações são confirmadas pelo servidor.</p></div>
+          <label className="text-sm">Mês/Ano<input type="month" value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)} className="mt-1 block rounded-lg border border-slate-200 px-3 py-2"/></label>
+        </div>
+        {selectedCompany ? <ReceiptsSpreadsheet
+          receipts={monthReceipts.filter(receipt => receipt.company_id === selectedCompany.id)}
+          categories={receiptCategories.filter(category => category.company_id === selectedCompany.id)}
+          month={selectedMonth}
+          companyName={selectedCompany.trade_name}
+          editable
+          saving={saving}
+          onCategoryChange={saveReceiptCategory}
+          onAuthorizeExport={authorizeAccountantExport}
+        /> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Seleccione uma empresa no campo acima para consultar, editar e exportar a respectiva planilha.</div>}
+      </section>}
       {tab==="companies" && <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">{!companies.length && <div className="xl:col-span-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">A carteira está vazia. O contabilista ainda não tem empresas activas vinculadas. O mapeamento PGC ficará disponível assim que uma empresa aceitar o convite.</div>}
         <section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Carteira de empresas</h2><div className="mt-4 space-y-3">{!companyConciliation.length && <p className="py-6 text-center text-sm text-slate-500">Ainda não existem empresas vinculadas. Quando uma empresa aceitar o convite, aparecerá aqui.</p>}{companyConciliation.map(c=><button key={c.id} onClick={()=>setSelectedCompanyId(c.id)} className={`w-full rounded-lg border p-3 text-left ${selectedCompanyId===c.id?"border-emerald-400 bg-emerald-50/50":"border-slate-200"}`}><div className="flex justify-between gap-3"><span className="font-semibold">{c.trade_name}</span><span className="text-sm font-medium">{c.percentage}%</span></div><p className="mt-1 text-xs text-slate-500">NIF {c.nif} · {money(receipts.filter(r=>r.company_id===c.id && r.status==="aprovado").reduce((s,r)=>s+Number(r.amount??0),0))} auditados</p></button>)}</div>
         <div className="mt-5 border-t pt-5"><h3 className="font-semibold">Regime fiscal · {selectedCompany?.trade_name}</h3><div className="mt-3 grid gap-3 sm:grid-cols-2"><select value={regime} onChange={e=>setRegime(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="regime_geral">Regime Geral</option><option value="regime_simplificado">Regime Simplificado</option><option value="regime_exclusao">Regime de Exclusão</option></select><input type="number" min="0" placeholder="Limite anual (Kz), se aplicável" value={limit} onChange={e=>setLimit(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"/></div><div className="mt-3"><div className="mb-1 flex justify-between text-xs text-slate-500"><span>Faturação validada no ano</span><span>{limit ? Math.min(100,annualTotal/Number(limit)*100).toFixed(1)+"%" : "Limite não definido"}</span></div><div className="h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-emerald-500" style={{width:limit?Math.min(100,annualTotal/Number(limit)*100)+"%":"0%"}}/></div><p className="mt-1 text-xs text-slate-500">{money(annualTotal)} acumulados</p></div><button disabled={saving} onClick={()=>void saveFiscalProfile()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#0F172A] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"><Save className="size-4"/> Guardar regime</button></div></section>
