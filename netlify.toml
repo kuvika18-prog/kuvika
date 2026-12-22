@@ -1,7 +1,10 @@
 "$schema" = "https://open-api.netlify.com/netlify.schema.json"
 
 [build]
-command = "bun run build"
+# Reinstall from scratch: Netlify restores node_modules from its build cache, and
+# `bun install` on top of a stale tree can leave nested dependencies missing
+# (e.g. find-up 7 for @netlify/edge-bundler), which breaks loading vite.config.ts.
+command = "rm -rf node_modules && bun install && bun run build"
 publish = "dist/client"
 
 [build.environment]
