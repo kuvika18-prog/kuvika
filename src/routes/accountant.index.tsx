@@ -342,7 +342,7 @@ function AccountantPortal() {
   const monthReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && new Date(r.transaction_at ?? r.received_at) >= monthStart && new Date(r.transaction_at ?? r.received_at) < monthEnd);
   const validatedReceipts = receipts.filter(r => (selectedCompanyId === "all" || r.company_id === selectedCompany?.id) && (r.status === "confirmado" || r.status === "aprovado"));
   const monthValidated = monthReceipts.filter(r => r.status === "confirmado" || r.status === "aprovado");
-  const monthTotal = monthValidated.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const monthTotal = monthValidated.filter(r => r.compensation_status !== "pending_compensation").reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
   const monthPotentialRetention = monthValidated.reduce((sum, receipt) => {
     const category = receiptCategories.find(item => item.id === receipt.category_id && item.company_id === receipt.company_id);
     return sum + (category?.retention_enabled ? Number(receipt.amount ?? 0) * Number(category.retention_rate) / 100 : 0);
