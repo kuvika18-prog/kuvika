@@ -64,6 +64,12 @@ using (
       and ac.accountant_user_id = (select auth.uid())
       and ac.status = 'active'
   )
+  or exists (
+    select 1 from public.company_members cm
+    where cm.company_id = receipt_categories.company_id
+      and cm.user_id = (select auth.uid())
+      and cm.role = 'accountant' and cm.link_status = 'ativo'
+  )
   or (select private.is_super_admin())
 );
 
