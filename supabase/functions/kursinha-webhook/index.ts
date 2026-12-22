@@ -179,6 +179,14 @@ Deno.serve(async (request: Request) => {
       console.error("[kursinha-webhook] Profile lookup failed", { message: profileError.message });
       return new Response("Could not resolve buyer", { status: 500 });
     }
+    if (existingProfile) {
+      if (resolvedPlan.audience === "contabilista" && existingProfile.role !== "contabilista") {
+        return new Response("Buyer profile does not match the accountant plan audience", { status: 409 });
+      }
+      if (resolvedPlan.audience === "empresa" && existingProfile.role === "contabilista") {
+        return new Response("Accountant profiles cannot be activated as company owners", { status: 409 });
+      }
+    }
     userId = existingProfile?.id ?? null;
     needsSetup = Boolean(existingProfile?.needs_password_setup);
 
