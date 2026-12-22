@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { toast } from "sonner";
@@ -97,7 +97,15 @@ function makeXlsx(rows: Record<string, unknown>[], explicitHeaders?: string[]) {
 
 
 export const Route = createFileRoute("/accountant/")({
-  beforeLoad: () => undefined,
+  beforeLoad: async () => {
+    if (typeof window === "undefined") return;
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    const { data: profile, error } = await supabase.from("profiles")
+      .select("needs_password_setup").eq("id", session.user.id).maybeSingle();
+    if (error) throw error;
+    if (profile?.needs_password_setup) throw redirect({ to: "/definir-senha", replace: true });
+  },
   component: AccountantPortal,
 });
 
