@@ -147,6 +147,7 @@ function AccountantPortal() {
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [upgradeReason, setUpgradeReason] = useState("");
   const [upgradePlanCode, setUpgradePlanCode] = useState("accountant_pro");
+  const [onboardingPrompted, setOnboardingPrompted] = useState(false);
   const [erpLayout, setErpLayout] = useState<"primavera" | "sage" | "phc" | "universal">("universal");
   const [accountantCodeCopied, setAccountantCodeCopied] = useState(false);
   const [settingsForm, setSettingsForm] = useState({ full_name: "", professional_name: "", office: "", phone: "", ocpca_number: "", payout_iban: "", avatar_url: "" });
@@ -248,6 +249,15 @@ function AccountantPortal() {
   }, [selectedCompanyId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!loading && profile?.role === "contabilista" && !subscription && !onboardingPrompted) {
+      setUpgradeReason("A tua conta de contabilista está criada. Para desbloquear o gabinete e gerir até 20 empresas, activa o Gabinete Pro por 20.000 Kz/mês.");
+      setUpgradePlanCode("accountant_pro");
+      setUpgradeOpen(true);
+      setOnboardingPrompted(true);
+    }
+  }, [loading, profile, subscription, onboardingPrompted]);
 
   useEffect(() => {
     if (!userId) return;
@@ -552,8 +562,9 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
   }
   async function goToUpgrade() {
     const { data, error } = await supabase.from("planos").select("checkout_url").eq("code", upgradePlanCode).eq("audience", "contabilista").maybeSingle();
-    if (error) toast.error("Não foi possível consultar o checkout. A abrir a gestão de subscrição.");
-    window.location.assign(data?.checkout_url || "/app/settings?section=subscription&plan=" + upgradePlanCode);
+    if (error) return toast.error("Não foi possível consultar o checkout. Tenta novamente.");
+    if (!data?.checkout_url) return toast.info("O checkout do Gabinete Pro será ligado assim que o link Kursinha estiver disponível. A tua conta está guardada.");
+    window.location.assign(data.checkout_url);
   }
 
   async function closeMonth() {
@@ -668,7 +679,7 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
       {tab==="partner" && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Programa de parceria</h2><p className="mt-3 text-sm text-slate-500">Código exclusivo</p><p className="text-2xl font-bold tracking-wide">{profile?.referral_code || "Código não atribuído"}</p><p className="mt-2 break-all text-sm text-emerald-700">{profile?.referral_code ? "https://kuvika.online/register?ref="+profile.referral_code : "Solicite a atribuição do código ao suporte."}</p><div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-sm text-slate-500">Nível actual · {referralCount} empresas activas vinculadas</p><p className="mt-1 text-3xl font-bold text-emerald-600">{commissionRate}%</p><p className="text-sm font-semibold">{referralCount>=20?"Parceiro Embaixador":referralCount>=5?"Gabinete Certificado":"Parceiro Iniciante"}</p><p className="mt-2 text-xs text-slate-500">Escada indicativa: 20% (1–4), 25% (5–19), 30% (20+). O apuramento financeiro efectivo depende dos registos de comissão aprovados.</p></div><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Empresas indicadas</h3>{visibleReferrals.slice(0,20).map(r=><div key={r.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{r.referral_code} · {r.status}</span><b>{money(r.commission_amount)}</b></div>)}{!visibleReferrals.length&&<p className="mt-2 text-xs text-slate-500">Sem indicações registadas para a selecção actual.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Extrato de comissões</h2><Metric title="Saldo de comissões não pagas" value={money(commissionBalance)} icon={Wallet}/><p className="mt-4 text-xs text-slate-500">IBAN de resgate: {profile?.payout_iban || "Não configurado"}</p><div className="mt-4 space-y-2">{visibleCommissions.slice(0,30).map(c=><div key={c.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{dateLabel(c.periodo)} · {c.status}</span><b>{money(c.valor_comissao)}</b></div>)}{!visibleCommissions.length&&<p className="py-4 text-sm text-slate-500">Ainda não existem comissões para a selecção actual.</p>}</div></section></div>}
       </div>
     </main>
-    {upgradeOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="accountant-upgrade-title"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Kuvika · Planos</p><h2 id="accountant-upgrade-title" className="mt-1 text-xl font-bold">Upgrade necessário</h2></div><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar">✕</button></div><p className="mt-3 text-sm text-slate-600">{upgradeReason}</p><div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="font-semibold">Gabinete Pro</p><p className="mt-1 text-sm text-slate-600">Até 20 empresas · Exportação Primavera/Sage e Excel avançado · Fecho fiscal e alertas</p></div><div className="mt-5 flex flex-wrap justify-end gap-2"><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Agora não</button><button onClick={()=>void goToUpgrade()} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white">Continuar para upgrade</button></div><p className="mt-3 text-[11px] text-slate-500">O checkout Kursinha do Gabinete Pro será disponibilizado após a configuração do respetivo link. Até lá, contacte a equipa Kuvika.</p></div></div>}
+    {upgradeOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="accountant-upgrade-title"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Kuvika · Planos</p><h2 id="accountant-upgrade-title" className="mt-1 text-xl font-bold">{subscription ? "Upgrade necessário" : "Activar Gabinete Pro"}</h2></div><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar">✕</button></div><p className="mt-3 text-sm text-slate-600">{upgradeReason}</p><div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="font-semibold">Gabinete Pro</p><p className="mt-1 text-sm text-slate-600">Até 20 empresas · Exportação Primavera/Sage e Excel avançado · Fecho fiscal e alertas</p></div><div className="mt-5 flex flex-wrap justify-end gap-2"><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Agora não</button><button onClick={()=>void goToUpgrade()} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white">{subscription ? "Continuar para upgrade" : "Continuar para pagamento"}</button></div><p className="mt-3 text-[11px] text-slate-500">O pagamento só será iniciado quando o link oficial Kursinha estiver configurado. Não será feita qualquer cobrança nesta etapa.</p></div></div>}
   </div>;
 }
 

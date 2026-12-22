@@ -8,7 +8,7 @@
 ## URLs de redireccionamento Supabase
 No Dashboard Supabase > Authentication > URL Configuration:
 - Site URL: `https://kuvika.online`
-- Redirect URLs: `https://kuvika.online/definir-senha`, `https://kuvika.online/ativar-acesso`, `https://kuvika.online/login`, `https://kuvika.online/dashboard` e `https://kuvika.online/app/dashboard`.
+- Redirect URLs: `https://kuvika.online/definir-senha`, `https://kuvika.online/ativar-acesso`, `https://kuvika.online/login`, `https://kuvika.online/dashboard`, `https://kuvika.online/app/dashboard` e `https://kuvika.online/accountant`.
 
 ## Secrets das Edge Functions
 Configurar no Supabase, sem os partilhar no GitHub ou no chat:

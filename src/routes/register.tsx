@@ -17,6 +17,7 @@ import { appStore } from "@/state/app-store";
 import type { UserRole } from "@/types";
 
 export const Route = createFileRoute("/register")({
+  validateSearch: z.object({ perfil: z.enum(["empresa", "contabilista"]).optional() }),
   head: () => ({
     meta: [
       { title: "Criar conta — Kuvika" },
@@ -69,10 +70,12 @@ const ROLES: { value: FormValues["role"]; title: string; description: string; ic
 function RegisterPage() {
   useRedirectSignedIn();
   const navigate = useNavigate();
+  const search = Route.useSearch();
+  const forcedRole = search.perfil;
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
-      role: "empresa",
+      role: forcedRole ?? "empresa",
       fullName: "",
       email: "",
       phone: "",
@@ -106,7 +109,7 @@ function RegisterPage() {
         toast.success("Conta criada e sessão iniciada.");
         void navigate({ to: v.role === "empresa" ? "/app/dashboard" : "/accountant" });
       } else {
-        toast.success("Conta criada. Confirme o seu email antes de iniciar sessão.");
+        toast.success(v.role === "contabilista" ? "Conta de contabilista criada. Confirme o seu e-mail; depois entre para activar o Gabinete Pro." : "Conta criada. Confirme o seu email antes de iniciar sessão.");
         void navigate({ to: "/login" });
       }
     } catch (error) {
@@ -118,11 +121,11 @@ function RegisterPage() {
 
   return (
     <AuthLayout>
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">Criar conta</h1>
-      <p className="mt-1 text-sm text-muted-foreground">Escolha o seu perfil e preencha os seus dados.</p>
+      <h1 className="text-2xl font-semibold tracking-tight text-foreground">{forcedRole === "contabilista" ? "Criar conta de contabilista" : "Criar conta"}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{forcedRole === "contabilista" ? "Crie o seu acesso profissional. Depois de confirmar o e-mail, poderá activar o Gabinete Pro por 20.000 Kz/mês." : "Escolha o seu perfil e preencha os seus dados."}</p>
 
       <form onSubmit={(e) => void onSubmit(e)} className="mt-6 space-y-4" noValidate>
-        <fieldset>
+        {!forcedRole && <fieldset>
           <legend className="text-sm font-medium text-foreground">Perfil</legend>
           <div className="mt-2 grid gap-3 sm:grid-cols-2" role="radiogroup">
             {ROLES.map((r) => {
@@ -146,7 +149,7 @@ function RegisterPage() {
               );
             })}
           </div>
-        </fieldset>
+        </fieldset>}
 
         <Field label="Nome completo" htmlFor="fullName" error={errors.fullName?.message}>
           <Input id="fullName" autoComplete="name" {...form.register("fullName")} />
