@@ -77,6 +77,7 @@ declare
   v_timestamp timestamptz := nullif(p_payload->>'timestamp', '')::timestamptz;
   v_user_id uuid := nullif(p_payload#>>'{_kuvika,user_id}', '')::uuid;
   v_client_ref text := coalesce(v_data->>'client_reference_id', v_data->>'clientReferenceId', '');
+  v_user_role text;
   v_plan public.planos%rowtype;
   v_company public.companies%rowtype;
   v_sub public.subscriptions%rowtype;
@@ -137,6 +138,14 @@ begin
       update public.billing_transactions set status='unmatched',processed_at=now(),updated_at=now()
        where id=v_tx.id;
       return jsonb_build_object('ok',true,'matched',false,'reason','PLAN_OR_USER_NOT_RESOLVED');
+    end if;
+
+    select role into v_user_role from public.profiles where id=v_user_id;
+    if (v_plan.audience='contabilista' and v_user_role<>'contabilista')
+       or (v_plan.audience='empresa' and v_user_role<>'empresa') then
+      update public.billing_transactions set status='unmatched',processed_at=now(),updated_at=now()
+       where id=v_tx.id;
+      return jsonb_build_object('ok',true,'matched',false,'reason','ACCOUNT_ROLE_PLAN_MISMATCH');
     end if;
 
     v_subject := case when v_plan.audience='contabilista' then 'accountant' else 'company' end;
