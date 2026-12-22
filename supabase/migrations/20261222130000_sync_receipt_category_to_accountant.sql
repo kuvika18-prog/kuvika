@@ -1,9 +1,6 @@
 -- Keep the accountant ledger in sync with the category selected on each receipt.
 create or replace function private.sync_receipt_category_to_accountant()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
+returns trigger language plpgsql security definer set search_path = ''
 as $$
 declare
   v_category public.receipt_categories%rowtype;
@@ -12,16 +9,29 @@ declare
   v_estimated_retention numeric(14,2);
 begin
   if new.category_id is null or new.status not in ('confirmado','aprovado') or new.amount is null then
+    update public.contabilista_lancamentos
+    set pgc_account_code = null, pgc_account_name = null, tax_type = null,
+        retencao_fonte = false, retencao_taxa = null, retencao_valor = null,
+        valor_bruto = null, valor_liquido = null, retencao_confirmada = false,
+        observacoes = 'Categoria removida ou comprovativo deixou de estar validado; classificação provisória limpa.',
+        updated_at = now()
+    where receipt_id = new.id and company_id = new.company_id;
     return new;
   end if;
 
-  select * into v_category
-  from public.receipt_categories c
-  where c.id = new.category_id
-    and c.company_id = new.company_id
-    and c.is_active = true;
+  select * into v_category from public.receipt_categories c
+  where c.id = new.category_id and c.company_id = new.company_id and c.is_active = true;
 
-  if not found then return new; end if;
+  if not found then
+    update public.contabilista_lancamentos
+    set pgc_account_code = null, pgc_account_name = null, tax_type = null,
+        retencao_fonte = false, retencao_taxa = null, retencao_valor = null,
+        valor_bruto = null, valor_liquido = null, retencao_confirmada = false,
+        observacoes = 'Categoria inactiva; classificação provisória limpa.', updated_at = now()
+    where receipt_id = new.id and company_id = new.company_id;
+    return new;
+  end if;
+
   v_rate := case when v_category.retention_enabled then v_category.retention_rate else 0 end;
   v_estimated_retention := round(new.amount * v_rate / 100, 2);
 
@@ -63,10 +73,9 @@ begin
   return new;
 end;
 $$;
+
 revoke all on function private.sync_receipt_category_to_accountant() from public, anon, authenticated;
 drop trigger if exists trg_sync_receipt_category_to_accountant on public.receipts;
 create trigger trg_sync_receipt_category_to_accountant
 after insert or update of category_id, amount, status on public.receipts
-for each row
-when (new.category_id is not null and new.status in ('confirmado','aprovado'))
-execute function private.sync_receipt_category_to_accountant();
+for each row execute function private.sync_receipt_category_to_accountant();
