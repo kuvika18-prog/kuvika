@@ -81,11 +81,11 @@ values
  '{"forensic_pdf_audit":true,"interbank_compensation_alert":true,"standard_categories":true,"custom_categories":false,"advanced_exports":false,"whatsapp_automatic":true,"dashboard_totals":true,"accountant_link":true}'::jsonb,1,false,true),
 ('empresa_pro','empresa','Pro','Até 500 comprovativos por mês, categorias ilimitadas e exportação PGC.',26000,260000,500,500,3,2,5,null,'https://pay.kursinha.com/c/6b27e646d4192df6561f5b33',
  '{"forensic_pdf_audit":true,"interbank_compensation_alert":true,"standard_categories":true,"custom_categories":true,"live_spreadsheet":true,"csv_pgc_export":true,"provisional_retention":true,"whatsapp_automatic":true,"dashboard_totals":true}'::jsonb,2,true,true),
-('empresa_premium','empresa','Premium','Comprovativos, WhatsApp, filiais e IBANs sem limites operacionais definidos.',60000,600000,null,null,null,null,null,null,'https://pay.kursinha.com/c/6b27e76f3cefb185a3fa6dc2',
+('empresa_premium','empresa','Premium','Comprovativos, WhatsApp, filiais e IBANs sem limites operacionais definidos.',60000,600000,2147483647,null,null,null,null,null,'https://pay.kursinha.com/c/6b27e76f3cefb185a3fa6dc2',
  '{"forensic_pdf_audit":true,"interbank_compensation_alert":true,"standard_categories":true,"custom_categories":true,"live_spreadsheet":true,"csv_pgc_export":true,"provisional_retention":true,"multiple_whatsapp":true,"branches":true,"multiple_ibans":true,"primavera_export":true,"sage_export":true,"erp_export":true,"dashboard_totals":true}'::jsonb,3,false,true),
-('accountant_free','contabilista','Contabilista Gratuito','Auditoria de até 5 empresas clientes.',0,0,null,null,null,null,1,5,null,
+('accountant_free','contabilista','Contabilista Gratuito','Auditoria de até 5 empresas clientes.',0,0,2147483647,null,null,null,null,1,5,null,
  '{"csv_export":true,"accountant_audit":true,"pgc_mapping":true,"fiscal_dashboard":true}'::jsonb,0,false,true),
-('accountant_pro','contabilista','Gabinete Pro','Carteira de até 20 empresas.',20000,200000,null,null,null,null,4,20,null,
+('accountant_pro','contabilista','Gabinete Pro','Carteira de até 20 empresas.',20000,200000,2147483647,null,null,null,null,4,20,null,
  '{"csv_export":true,"accountant_audit":true,"pgc_mapping":true,"fiscal_dashboard":true,"primavera_export":true,"sage_export":true,"erp_export":true,"advanced_excel_export":true,"whatsapp_pending_alerts":true}'::jsonb,1,true,true)
 on conflict (code) where code is not null do update set
  audience=excluded.audience,nome=excluded.nome,descricao=excluded.descricao,
@@ -94,6 +94,7 @@ on conflict (code) where code is not null do update set
  max_ibans=excluded.max_ibans,max_devices=excluded.max_devices,max_users=excluded.max_users,
  max_managed_companies=excluded.max_managed_companies,checkout_url=excluded.checkout_url,
  features=excluded.features,display_order=excluded.display_order,highlighted=excluded.highlighted,is_active=true;
+update public.planos set limite_ibans=case code when 'empresa_premium' then 2147483647 when 'empresa_pro' then 3 else 1 end where code in ('empresa_basico','empresa_pro','empresa_premium');
 
 -- New companies receive a one-off 20-credit trial. Credits expire after 30 days and never roll over.
 create or replace function private.kuvika_create_company_trial()
