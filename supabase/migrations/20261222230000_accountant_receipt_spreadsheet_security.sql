@@ -150,8 +150,7 @@ begin
 end
 $function$;
 
-revoke all on function private.kuvika_update_accountant_receipt_category(uuid, uuid, uuid) from public, anon;
-grant execute on function private.kuvika_update_accountant_receipt_category(uuid, uuid, uuid) to authenticated;
+revoke all on function private.kuvika_update_accountant_receipt_category(uuid, uuid, uuid) from public, anon, authenticated;
 
 -- Public RPC is an invoker wrapper; the private helper owns the narrow privileged operation.
 create or replace function public.kuvika_accountant_update_receipt_category(
@@ -161,7 +160,7 @@ create or replace function public.kuvika_accountant_update_receipt_category(
 )
 returns void
 language sql
-security invoker
+security definer
 set search_path = ''
 as $function$
   select private.kuvika_update_accountant_receipt_category(
