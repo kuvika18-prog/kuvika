@@ -124,7 +124,9 @@ export function ReceiptCategoriesPanel({ companyId }: { companyId: string }) {
               </select>
               <label className="flex items-center gap-2 text-xs text-slate-600">
                 <input type="checkbox" checked={category.retention_enabled} onChange={(event) => void update(category, { retention_enabled: event.target.checked, retention_rate: event.target.checked ? Number(category.retention_rate || 6.5) : 0 })} />
-                Retenção {category.retention_enabled ? Number(category.retention_rate).toLocaleString("pt-AO") + "%" : "não configurada"}
+                Retenção
+                {category.retention_enabled ? <input aria-label={"Taxa de retenção " + category.name} type="number" min="0" max="100" step="0.1" value={category.retention_rate} onChange={(event) => setCategories((old) => old.map((item) => item.id === category.id ? { ...item, retention_rate: Number(event.target.value) } : item))} onBlur={(event) => { const rate = Number(event.target.value); if (Number.isFinite(rate) && rate >= 0 && rate <= 100) void update(category, { retention_rate: rate }); }} className="w-16 rounded border px-1 py-1" /> : <span>não configurada</span>}
+                {category.retention_enabled && <span>%</span>}
               </label>
               <div className="flex items-center justify-end gap-2">
                 <button disabled={saving} onClick={() => void update(category, { is_active: !category.is_active })} className="rounded-lg border px-3 py-2 text-xs font-medium">{category.is_active ? "Desactivar" : "Activar"}</button>
