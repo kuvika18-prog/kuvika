@@ -53,7 +53,11 @@ drop policy if exists receipt_categories_company_read on public.receipt_categori
 create policy receipt_categories_company_read on public.receipt_categories
 for select to authenticated
 using (
-  private.has_company_role(company_id, array['owner','manager','operator'])
+  exists (
+    select 1 from public.companies c
+    where c.id = receipt_categories.company_id and c.owner_user_id = (select auth.uid())
+  )
+  or private.has_company_role(company_id, array['owner','manager','operator'])
   or exists (
     select 1 from public.accountant_clients ac
     where ac.company_id = receipt_categories.company_id
@@ -67,11 +71,19 @@ drop policy if exists receipt_categories_company_manage on public.receipt_catego
 create policy receipt_categories_company_manage on public.receipt_categories
 for all to authenticated
 using (
-  private.has_company_role(company_id, array['owner','manager'])
+  exists (
+    select 1 from public.companies c
+    where c.id = receipt_categories.company_id and c.owner_user_id = (select auth.uid())
+  )
+  or private.has_company_role(company_id, array['owner','manager'])
   or (select private.is_super_admin())
 )
 with check (
-  private.has_company_role(company_id, array['owner','manager'])
+  exists (
+    select 1 from public.companies c
+    where c.id = receipt_categories.company_id and c.owner_user_id = (select auth.uid())
+  )
+  or private.has_company_role(company_id, array['owner','manager'])
   or (select private.is_super_admin())
 );
 
