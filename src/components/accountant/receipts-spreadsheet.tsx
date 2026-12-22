@@ -29,6 +29,7 @@ export type SpreadsheetCategory = {
 };
 
 type Row = {
+  id: string;
   date: string;
   time: string;
   customer: string;
@@ -104,6 +105,7 @@ export function ReceiptsSpreadsheet({
         : receipt.compensation_status === "pending_compensation" ? "Em Compensação"
           : "Confirmado";
       return {
+        id: receipt.id,
         date: new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", dateStyle: "short" }).format(at),
         time: new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", hour: "2-digit", minute: "2-digit" }).format(at),
         customer: receipt.receipt_payer_name || receipt.originator_name || receipt.whatsapp_sender_name || "Não identificado",
