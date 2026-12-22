@@ -36,7 +36,8 @@ function SetPasswordPage() {
       if (profileError || !profile) {
         setError("Não foi possível validar o perfil desta conta. Contacta o suporte Kuvika.");
       } else if (!profile.needs_password_setup) {
-        await navigate({ to: "/app/dashboard", replace: true });
+        const { data: roleProfile } = await supabase.from("profiles").select("role").eq("id", data.session.user.id).maybeSingle();
+        await navigate({ to: roleProfile?.role === "contabilista" ? "/accountant" : "/app/dashboard", replace: true });
         return;
       }
       setReady(true);
@@ -55,7 +56,9 @@ function SetPasswordPage() {
       const { data, error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) throw updateError;
       if (!data.user) throw new Error("Não foi possível confirmar a conta autenticada.");
-      if (companyName.trim()) {
+      const { data: roleProfile, error: roleError } = await supabase.from("profiles").select("role").eq("id", data.user.id).maybeSingle();
+      if (roleError) throw roleError;
+      if (roleProfile?.role !== "contabilista" && companyName.trim()) {
         const { error: companyError } = await supabase.from("companies").update({
           trade_name: companyName.trim(),
           nif: companyNif.trim() || "PENDENTE",
@@ -64,7 +67,7 @@ function SetPasswordPage() {
       }
       const { error: completionError } = await supabase.rpc("kuvika_complete_password_setup");
       if (completionError) throw completionError;
-      await navigate({ to: "/app/dashboard", replace: true });
+      await navigate({ to: roleProfile?.role === "contabilista" ? "/accountant" : "/app/dashboard", replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível guardar a palavra-passe.");
     } finally { setBusy(false); }
