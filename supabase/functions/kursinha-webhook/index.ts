@@ -30,8 +30,14 @@ function getPlanCode(data: Record<string, any>): string {
   };
   return aliases[raw] ?? raw;
 }
+function escapeHtml(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
 function planEmailHtml(name: string, planCode: string, planName: string, amount: string, actionUrl: string, needsSetup: boolean): string {
-  const firstName = name.trim().split(/\s+/)[0] || "Cliente";
+  const firstName = escapeHtml(name.trim().split(/\s+/)[0] || "Cliente");
+  const safePlanName = escapeHtml(planName);
+  const safeAmount = escapeHtml(amount);
+  const safeActionUrl = escapeHtml(actionUrl);
   const cta = needsSetup ? "Confirmar e-mail, criar senha e aceder ao Painel Kuvika" : "Aceder ao Painel Kuvika";
   const highlights: Record<string, string[]> = {
     empresa_basico: ["Até 150 comprovativos por mês", "Auditoria forense de PDFs e alertas de compensação", "Um número de WhatsApp e categorias padrão"],
@@ -146,6 +152,7 @@ Deno.serve(async (request: Request) => {
       return Response.json({ received: true, result: unmatchedResult });
     }
 
+    data.plan_slug = resolvedPlan.code;
     const { data: existingProfile, error: profileError } = await admin.from("profiles").select("id,role,needs_password_setup,full_name").eq("email", email).maybeSingle();
     if (profileError) {
       console.error("[kursinha-webhook] Profile lookup failed", { message: profileError.message });
@@ -155,7 +162,7 @@ Deno.serve(async (request: Request) => {
     needsSetup = Boolean(existingProfile?.needs_password_setup);
 
     if (!userId) {
-      const isAccountant = planCode === "accountant_pro";
+      const isAccountant = resolvedPlan.audience === "contabilista";
       const metadata = isAccountant
         ? { full_name: buyerName, phone, role: "contabilista", professional_name: buyerName, professional_phone: phone, office: "" }
         : { full_name: buyerName, phone, role: "empresa", company_name: `Empresa de ${buyerName}`, nif: "PENDENTE", province: "Por definir", sector: "Por definir" };
