@@ -49,13 +49,13 @@ function planEmailHtml(name: string, planCode: string, planName: string, amount:
     </div>
     <div style="padding:34px 36px">
       <p>Olá, ${firstName},</p>
-      <p>Confirmámos o pagamento do seu plano <strong>${planName}</strong> no valor de <strong>${amount} Kz/mês</strong>.</p>
+      <p>Confirmámos o pagamento do seu plano <strong>${safePlanName}</strong> no valor de <strong>${safeAmount} Kz/mês</strong>.</p>
       <div style="margin:24px 0;padding:18px;background:#eef8f5;border:1px solid #d2eee5;border-radius:12px">
-        <div style="font-size:12px;color:#47736b">PLANO ACTIVADO</div><div style="font-size:22px;font-weight:bold;color:#075e54;margin-top:5px">${planName}</div>
+        <div style="font-size:12px;color:#47736b">PLANO ACTIVADO</div><div style="font-size:22px;font-weight:bold;color:#075e54;margin-top:5px">${safePlanName}</div>
       </div>
       <p>${needsSetup ? "Para proteger a sua conta, confirme o seu e-mail e defina uma palavra-passe pessoal antes de entrar no painel." : "O seu plano já está activo. Pode continuar directamente para o seu painel."}</p>
       <ul style="padding-left:20px;color:#365b55">${items}</ul>
-      <p style="margin:30px 0"><a href="${actionUrl}" style="display:inline-block;background:#087f5b;color:#fff;text-decoration:none;padding:15px 22px;border-radius:10px;font-weight:bold">${cta}</a></p>
+      <p style="margin:30px 0"><a href="${safeActionUrl}" style="display:inline-block;background:#087f5b;color:#fff;text-decoration:none;padding:15px 22px;border-radius:10px;font-weight:bold">${cta}</a></p>
       <p style="font-size:12px;color:#64748b">Se não reconhece esta compra, contacte o suporte Kuvika. Por segurança, não partilhe este link.</p>
     </div>
     <div style="padding:18px 36px;background:#f8fafc;color:#64748b;font-size:12px">Kuvika · Fintech &amp; Conciliação · <a href="https://kuvika.online" style="color:#087f5b">kuvika.online</a></div>
@@ -78,8 +78,7 @@ async function sendPlanEmail(to: string, name: string, planCode: string, planNam
     }),
   });
   if (!response.ok) {
-    const detail = await response.text();
-    console.error("[kursinha-webhook] Transactional email provider returned an error", { status: response.status, detail: detail.slice(0, 300) });
+    console.error("[kursinha-webhook] Transactional email provider returned an error", { status: response.status });
     return false;
   }
   return true;
@@ -111,17 +110,49 @@ Deno.serve(async (request: Request) => {
   let createdUser = false;
   let userId: string | null = null;
   let magicLink: string | null = null;
+  let needsSetup = false;
   const buyerName = String(data.buyer?.name ?? data.name ?? "").trim() || "Cliente Kuvika";
   const phone = String(data.buyer?.phone ?? data.phone ?? "").trim();
   const planCode = getPlanCode(data);\n  if (planCode) data.plan_slug = planCode;
 
   if (event === "sale.approved") {
+    // Resolve the commercial plan before creating an Auth account. An unknown product
+    // is recorded as unmatched by the SQL processor without leaving an orphaned user.
+    const productId = String(data.product?.id ?? data.product_id ?? "");
+    let resolvedPlan: { code: string; audience: string } | null = null;
+    if (productId) {
+      const { data: mappedPlan, error: mapError } = await admin.from("planos")
+        .select("code,audience").eq("kursinha_product_id", productId).eq("is_active", true).maybeSingle();
+      if (mapError) return new Response("Could not resolve product", { status: 500 });
+      resolvedPlan = mappedPlan;
+    } else if (planCode) {
+      const { data: slugPlan, error: slugError } = await admin.from("planos")
+        .select("code,audience").eq("code", planCode).eq("is_active", true).maybeSingle();
+      if (slugError) return new Response("Could not resolve plan", { status: 500 });
+      resolvedPlan = slugPlan;
+    } else if (data.product?.price != null || data.amount != null) {
+      const amountValue = Number(data.product?.price ?? data.amount);
+      if (Number.isFinite(amountValue)) {
+        const { data: amountPlans, error: amountError } = await admin.from("planos")
+          .select("code,audience").in("audience", ["empresa", "contabilista"])
+          .eq("is_active", true).eq("preco_mensal", amountValue).not("checkout_url", "is", null);
+        if (amountError) return new Response("Could not resolve plan price", { status: 500 });
+        if (amountPlans?.length === 1) resolvedPlan = amountPlans[0];
+      }
+    }
+    if (!resolvedPlan) {
+      const { data: unmatchedResult, error: unmatchedError } = await admin.rpc("kuvika_process_kursinha_event", { p_payload: payload });
+      if (unmatchedError) return new Response("Could not record unmatched payment", { status: 500 });
+      return Response.json({ received: true, result: unmatchedResult });
+    }
+
     const { data: existingProfile, error: profileError } = await admin.from("profiles").select("id,role,needs_password_setup,full_name").eq("email", email).maybeSingle();
     if (profileError) {
       console.error("[kursinha-webhook] Profile lookup failed", { message: profileError.message });
       return new Response("Could not resolve buyer", { status: 500 });
     }
     userId = existingProfile?.id ?? null;
+    needsSetup = Boolean(existingProfile?.needs_password_setup);
 
     if (!userId) {
       const isAccountant = planCode === "accountant_pro";
@@ -137,11 +168,15 @@ Deno.serve(async (request: Request) => {
       }
       userId = created.user.id;
       createdUser = true;
+      needsSetup = true;
       const { error: flagError } = await admin.from("profiles").update({ needs_password_setup: true }).eq("id", userId);
       if (flagError) {
         console.error("[kursinha-webhook] Could not set password setup flag", { message: flagError.message });
         return new Response("Could not prepare buyer account", { status: 500 });
       }
+    }
+
+    if (needsSetup) {
       const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
         type: "magiclink", email,
         options: { redirectTo: `${APP_URL}/definir-senha` },
@@ -170,7 +205,7 @@ Deno.serve(async (request: Request) => {
       full_name: buyerName, phone: phone || undefined,
     }).eq("id", userId!);
     if (profileUpdateError) console.warn("[kursinha-webhook] Profile details were not fully synchronized.");
-    if (createdUser && magicLink) {
+    if (needsSetup && magicLink) {
       const emailSent = await sendPlanEmail(email, buyerName, result.plan_code, planName, amount, magicLink, true);
       result.email_sent = emailSent;
     } else {
