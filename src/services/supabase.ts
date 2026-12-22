@@ -296,7 +296,7 @@ export const supabaseAuthService: AuthService & {
     const { data, error } = await supabase.auth.signUp({
       email: input.email.trim().toLowerCase(),
       password: input.password,
-      options: { data: metadata, emailRedirectTo: window.location.origin + "/login" },
+      options: { data: metadata, emailRedirectTo: window.location.origin + (input.role === "contabilista" ? "/accountant" : "/app/dashboard") },
     });
     if (error) throw new Error(error.message);
     if (!data.user) throw new Error("Não foi possível criar o utilizador.");

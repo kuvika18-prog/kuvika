@@ -60,7 +60,7 @@ function DashboardPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("subscriptions")
-        .select("status,expires_at,grace_until,receipt_usage,trial_receipt_limit,plan:planos(nome,max_receipts)")
+        .select("status,expires_at,grace_until,receipt_usage,trial_receipt_limit,credits_limit,credits_used,credits_expires_at,plan:planos(nome,code,max_receipts,checkout_url)")
         .eq("subject_type", "company")
         .eq("company_id", companyId!)
         .maybeSingle();
@@ -91,16 +91,18 @@ function DashboardPage() {
           <p className="px-5 pb-5 text-sm text-destructive">Não foi possível carregar a subscrição.</p>
         ) : subscription.data ? (() => {
           const sub = subscription.data as any;
-          const expiry = sub.expires_at ? new Date(sub.expires_at) : null;
+          const isFreeTrial = sub.plan?.code === "empresa_free_trial" || sub.status === "trial";
+          const expiryValue = isFreeTrial ? (sub.credits_expires_at ?? sub.expires_at) : sub.expires_at;
+          const expiry = expiryValue ? new Date(expiryValue) : null;
           const daysLeft = expiry ? Math.max(0, Math.ceil((expiry.getTime() - Date.now()) / 86400000)) : null;
-          const limit = sub.plan?.max_receipts ?? sub.trial_receipt_limit;
-          const used = Number(sub.receipt_usage ?? 0);
+          const limit = isFreeTrial ? Number(sub.credits_limit ?? 20) : sub.plan?.max_receipts ?? sub.trial_receipt_limit;
+          const used = Number(isFreeTrial ? sub.credits_used ?? 0 : sub.receipt_usage ?? 0);
           const percent = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-          const statusLabel: Record<string, string> = { trial: "Período gratuito", active: "Ativa", past_due: "Pagamento pendente", expired: "Expirada", suspended: "Suspensa", cancelled: "Cancelada" };
+          const statusLabel: Record<string, string> = { trial: "Plano gratuito", active: "Ativa", past_due: "Pagamento pendente", expired: "Expirada", suspended: "Suspensa", cancelled: "Cancelada" };
           return <div className="grid gap-4 px-5 pb-5 sm:grid-cols-3">
             <div><p className="text-xs text-muted-foreground">Estado</p><p className="mt-1 font-semibold">{statusLabel[sub.status] ?? sub.status}</p><p className="mt-1 text-xs text-muted-foreground">{sub.plan?.nome ?? "Oferta inicial Kuvika"}</p></div>
-            <div><p className="text-xs text-muted-foreground">Tempo restante</p><p className="mt-1 font-semibold">{daysLeft === null ? "Sem data definida" : daysLeft === 0 ? "Termina hoje" : `${daysLeft} dias`}</p><p className="mt-1 text-xs text-muted-foreground">{expiry ? `Até ${expiry.toLocaleDateString("pt-AO")}` : "Consulte as condições da oferta"}</p></div>
-            <div><div className="flex items-center justify-between text-xs"><span className="text-muted-foreground">Comprovativos usados</span><span className="font-medium tabular-nums">{used}{limit ? ` / ${limit}` : " / ilimitado"}</span></div>{limit ? <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} /></div> : <div className="mt-2 h-2 rounded-full bg-muted" />}<p className="mt-1 text-xs text-muted-foreground">{limit ? `${Math.max(0, limit - used)} disponíveis neste período` : "Sem limite de comprovativos configurado"}</p></div>
+            <div><p className="text-xs text-muted-foreground">{isFreeTrial ? "Validade dos créditos" : "Tempo restante"}</p><p className="mt-1 font-semibold">{daysLeft === null ? "Sem data definida" : daysLeft === 0 ? "Termina hoje" : `${daysLeft} dias`}</p><p className="mt-1 text-xs text-muted-foreground">{expiry ? `Até ${expiry.toLocaleDateString("pt-AO")}` : "Consulte as condições da oferta"}</p></div>
+            <div><div className="flex items-center justify-between text-xs"><span className="text-muted-foreground">{isFreeTrial ? "Validações gratuitas utilizadas" : "Comprovativos usados no ciclo"}</span><span className="font-medium tabular-nums">{used}{limit ? ` / ${limit}` : " / ilimitado"}</span></div>{limit ? <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} /></div> : <div className="mt-2 h-2 rounded-full bg-muted" />}<p className="mt-1 text-xs text-muted-foreground">{limit ? `${Math.max(0, limit - used)} disponíveis` : "Sem limite de comprovativos configurado"}</p>{isFreeTrial && used >= 17 && <p className="mt-2 text-xs font-medium text-amber-700">Restam apenas {Math.max(0, limit - used)} validações gratuitas. Consulte os planos para continuar sem interrupções.</p>}</div>
           </div>;
         })() : <p className="px-5 pb-5 text-sm text-muted-foreground">Ainda não existe uma subscrição associada a esta empresa.</p>}
       </Panel>
