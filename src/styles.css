@@ -86,6 +86,10 @@
   --color-info-strong: var(--info-strong);
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --shadow-card: var(--elevation-card);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --shadow-brand: var(--elevation-brand);
+  --shadow-float: var(--elevation-float);
 }
 
 :root {
@@ -137,6 +141,11 @@
   --sidebar-border: oklch(0.279 0.041 260.031);
   --sidebar-ring: oklch(0.696 0.17 162.48);
   --elevation-card: 0 1px 2px 0 oklch(0.208 0.042 265.755 / 0.05);
+  /* Verde institucional da página principal: #059669, hover #047857 */
+  --brand: oklch(0.596 0.145 163.225);
+  --brand-hover: oklch(0.508 0.118 165.612);
+  --elevation-brand: 0 1px 2px 0 oklch(0.208 0.042 265.755 / 0.12), 0 12px 28px -10px oklch(0.596 0.145 163.225 / 0.55);
+  --elevation-float: 0 1px 2px 0 oklch(0.208 0.042 265.755 / 0.06), 0 30px 60px -28px oklch(0.208 0.042 265.755 / 0.35);
 }
 
 @layer base {
@@ -154,4 +163,21 @@
 
 @utility tnum {
   font-variant-numeric: tabular-nums;
+}
+
+/* Iluminação ambiente da página principal: mesh esmeralda/ardósia muito suave. */
+@utility hero-mesh {
+  background-image:
+    radial-gradient(42rem 30rem at 12% 8%, color-mix(in oklab, var(--brand) 13%, transparent), transparent 70%),
+    radial-gradient(46rem 34rem at 88% 18%, color-mix(in oklab, var(--muted-foreground) 16%, transparent), transparent 70%),
+    radial-gradient(34rem 26rem at 62% 78%, color-mix(in oklab, var(--success) 9%, transparent), transparent 70%);
+}
+
+/* Grelha arquitetónica quase impercetível, a desvanecer para as margens. */
+@utility hero-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in oklab, var(--foreground) 5%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 75% 70% at 50% 30%, black 20%, transparent 78%);
 }

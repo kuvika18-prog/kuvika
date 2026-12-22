@@ -6,6 +6,7 @@ export const DASHBOARD_SUMMARY = {
   confirmedTrend: "+12,4%",
   validated24h: 48,
   fraudsBlocked: 3,
+  suspiciousReceipts: 0,
   pendingStatement: 2,
 };
 

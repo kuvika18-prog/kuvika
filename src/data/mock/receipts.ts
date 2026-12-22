@@ -203,6 +203,9 @@ export function buildMockReceipts(now: number): Receipt[] {
       fileSizeKb: 84 + Math.floor(rng() * 260),
       filePath: null,
       mimeType: "application/pdf",
+      beneficiaryName: null,
+      receiptPayerName: customer[0],
+      whatsappSenderName: customer[0],
       analysis: buildAnalysis(status, receivedAt, rng),
     });
   }

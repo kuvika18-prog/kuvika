@@ -68,6 +68,7 @@ export const RECONCILIATION_STATUS: Record<
   { label: string; tone: Tone; icon: LucideIcon }
 > = {
   por_conciliar: { label: "Por conciliar", tone: "neutral", icon: Clock },
+  awaiting_statement: { label: "A aguardar extrato", tone: "neutral", icon: Clock },
   conciliado: { label: "Conciliado", tone: "success", icon: Check },
   parcial: { label: "Correspondência Parcial", tone: "info", icon: Link2 },
   nao_encontrado: { label: "Não Encontrado", tone: "warning", icon: HelpCircle },
