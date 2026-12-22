@@ -107,6 +107,12 @@ export interface Receipt {
   auditSignals?: AuditSignal[];
   auditFeedback?: AuditFeedback | null;
   reconciliationStatus?: ReconciliationStatus;
+  categoryId?: string | null;
+  sourceBankCode?: string | null;
+  destinationBankCode?: string | null;
+  compensationStatus?: "unknown" | "not_applicable" | "pending_compensation" | "settled";
+  estimatedSettlementFrom?: string | null;
+  estimatedSettlementUntil?: string | null;
 }
 
 export interface BankTransaction {
