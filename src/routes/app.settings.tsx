@@ -12,6 +12,7 @@ import { companyService } from "@/services";
 import { supabase } from "@/lib/supabase";
 import type { BankAccount, Company } from "@/types";
 import { AccountantAccessPanel } from "@/components/dashboard/accountant-access-panel";
+import { ReceiptCategoriesPanel } from "@/components/company/receipt-categories-panel";
 
 export const Route = createFileRoute("/app/settings")({
   head: () => ({ meta: [{ title: "Configurações — Kuvika" }] }),
@@ -107,6 +108,7 @@ function SettingsPage() {
         </div>
       </Panel>
 
+      <ReceiptCategoriesPanel companyId={company.id} />
       <AccountantAccessPanel />
       <Panel>
         <PanelHeader
