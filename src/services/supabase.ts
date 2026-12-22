@@ -380,13 +380,11 @@ export const supabaseDashboardService: DashboardService = {
     if (confirmedReceiptsError) throw confirmedReceiptsError;
     if (statementsError) throw statementsError;
     const rows = receipts ?? [];
-    const confirmedToday = (confirmedReceipts ?? []).reduce((sum: number, receipt: any) => {
-      const approvalAt = receipt.verified_at ?? receipt.received_at;
-      if (!approvalAt) return sum;
-      const timestamp = new Date(approvalAt).getTime();
-      if (!Number.isFinite(timestamp) || timestamp < Date.parse(todayStart) || timestamp >= Date.parse(tomorrowStart)) return sum;
-      return sum + Number(receipt.amount ?? 0);
-    }, 0);
+    // A consulta já filtrou o estado e a janela de aprovação; somar todas as linhas devolvidas.
+    const confirmedToday = (confirmedReceipts ?? []).reduce(
+      (sum: number, receipt: { amount: number | null }) => sum + Number(receipt.amount ?? 0),
+      0,
+    );
     return {
       confirmedToday,
       confirmedTrend: "Comprovativos aprovados · hoje",
