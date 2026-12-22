@@ -285,6 +285,7 @@ function AccountantPortal() {
       channel = supabase.channel(`accountant-portal-${userId}-${crypto.randomUUID()}`);
       channel
         .on("postgres_changes", { event: "*", schema: "public", table: "receipts" }, () => { if (active) void load(); })
+        .on("postgres_changes", { event: "*", schema: "public", table: "receipt_categories" }, () => { if (active) void load(); })
         .on("postgres_changes", { event: "*", schema: "public", table: "company_members" }, () => { if (active) void load(); })
         .on("postgres_changes", { event: "*", schema: "public", table: "accountant_clients" }, () => { if (active) void load(); })
         .on("postgres_changes", { event: "*", schema: "public", table: "bank_transactions" }, () => { if (active) void load(); })
