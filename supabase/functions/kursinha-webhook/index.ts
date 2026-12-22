@@ -21,7 +21,7 @@ async function verifySignature(rawBody: string, header: string | null, secret: s
   return constantTimeEqual(toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody))), received);
 }
 function getPlanCode(data: Record<string, any>): string {
-  const raw = String(data.plan_slug ?? data.product?.slug ?? data.product?.code ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim().replace(/\\s+/g, "_");
+  const raw = String(data.plan_slug ?? data.product?.slug ?? data.product?.code ?? "").toLowerCase().trim().replaceAll(" ", "_");
   const aliases: Record<string, string> = {
     basico: "empresa_basico", basic: "empresa_basico", empresa_basico: "empresa_basico",
     pro: data.buyer?.role === "contabilista" ? "accountant_pro" : "empresa_pro",
