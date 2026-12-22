@@ -543,8 +543,11 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
     return true;
   }
 
-  async function saveReceiptCategory(receiptId: string, categoryId: string | null) {
-    if (!selectedCompany) return toast.error("Seleccione uma empresa antes de editar a planilha.");
+  async function saveReceiptCategory(receiptId: string, categoryId: string | null): Promise<void> {
+    if (!selectedCompany) {
+      toast.error("Seleccione uma empresa antes de editar a planilha.");
+      return;
+    }
     setSaving(true);
     try {
       const { error } = await supabase.rpc("kuvika_accountant_update_receipt_category", {
