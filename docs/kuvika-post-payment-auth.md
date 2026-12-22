@@ -5,6 +5,11 @@
 - Definição de senha: https://kuvika.online/definir-senha
 - Painel empresa: https://kuvika.online/app/dashboard (rota real actual do projecto)
 
+## URLs de redireccionamento Supabase
+No Dashboard Supabase > Authentication > URL Configuration:
+- Site URL: `https://kuvika.online`
+- Redirect URLs: `https://kuvika.online/definir-senha`, `https://kuvika.online/ativar-acesso`, `https://kuvika.online/login`, `https://kuvika.online/dashboard` e `https://kuvika.online/app/dashboard`.
+
 ## Secrets das Edge Functions
 Configurar no Supabase, sem os partilhar no GitHub ou no chat:
 - `KURSINHA_WEBHOOK_SECRET`: o mesmo valor configurado na Kursinha.
