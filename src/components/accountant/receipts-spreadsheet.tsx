@@ -149,7 +149,7 @@ export function ReceiptsSpreadsheet({
         <table className="w-full min-w-[1250px] border-collapse text-xs">
           <thead className="bg-slate-100 text-left text-slate-700"><tr>{headers.map((header) => <th key={header} className="border border-slate-200 px-3 py-3 font-semibold">{header}</th>)}</tr></thead>
           <tbody>
-            {rows.map((row, index) => <tr key={receipts[index]?.id ?? index} className={index % 2 ? "bg-slate-50" : "bg-white"}>
+            {rows.map((row, index) => <tr key={row.id} className={index % 2 ? "bg-slate-50" : "bg-white"}>
               <td className="border border-slate-200 px-3 py-2 tabular-nums">{row.date}</td>
               <td className="border border-slate-200 px-3 py-2 tabular-nums">{row.time}</td>
               <td className="border border-slate-200 px-3 py-2">{row.customer}</td>
