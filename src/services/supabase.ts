@@ -369,10 +369,11 @@ export const supabaseDashboardService: DashboardService = {
       { count, error: statementsError },
     ] = await Promise.all([
       supabase.from("receipts").select("amount,status,received_at").eq("company_id", companyId).gte("received_at", since),
-      // Aprovado hoje deve ser contabilizado pela data de aprovação, não pela data de recepção.
-      // Um PDF recebido ontem e aprovado hoje pertence ao total de hoje.
-      supabase.from("receipts").select("amount,status,received_at,verified_at").eq("company_id", companyId)
-        .in("status", ["confirmado", "aprovado"]),
+      // Filtrar na base de dados evita truncagem por limite de linhas e usa a data efectiva de aprovação.
+      // Só usar received_at para registos antigos sem verified_at.
+      supabase.from("receipts").select("amount").eq("company_id", companyId)
+        .eq("status", "confirmado")
+        .or(`and(verified_at.gte.${todayStart},verified_at.lt.${tomorrowStart}),and(verified_at.is.null,received_at.gte.${todayStart},received_at.lt.${tomorrowStart})`),
       supabase.from("bank_statements").select("id", { count: "exact", head: true }).eq("company_id", companyId).neq("status", "processed"),
     ]);
     if (receiptsError) throw receiptsError;
