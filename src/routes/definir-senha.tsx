@@ -17,6 +17,7 @@ function SetPasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [companyNif, setCompanyNif] = useState("");
+  const [accountRole, setAccountRole] = useState<"empresa" | "contabilista">("empresa");
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -32,13 +33,14 @@ function SetPasswordPage() {
         setReady(true);
         return;
       }
-      const { data: profile, error: profileError } = await supabase.from("profiles").select("needs_password_setup").eq("id", data.session.user.id).maybeSingle();
+      const { data: profile, error: profileError } = await supabase.from("profiles").select("needs_password_setup,role").eq("id", data.session.user.id).maybeSingle();
       if (profileError || !profile) {
         setError("Não foi possível validar o perfil desta conta. Contacta o suporte Kuvika.");
       } else if (!profile.needs_password_setup) {
-        const { data: roleProfile } = await supabase.from("profiles").select("role").eq("id", data.session.user.id).maybeSingle();
-        await navigate({ to: roleProfile?.role === "contabilista" ? "/accountant" : "/app/dashboard", replace: true });
+        await navigate({ to: profile.role === "contabilista" ? "/accountant" : "/app/dashboard", replace: true });
         return;
+      } else {
+        setAccountRole(profile.role === "contabilista" ? "contabilista" : "empresa");
       }
       setReady(true);
     };
@@ -85,14 +87,14 @@ function SetPasswordPage() {
       <form onSubmit={(event) => void submit(event)} className="mt-6 space-y-4">
         <div><label htmlFor="new-password" className="block text-sm font-medium text-slate-700">Nova palavra-passe</label><div className="relative mt-2"><Input id="new-password" type={show ? "text" : "password"} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required className="bg-white pr-11" /><button type="button" onClick={() => setShow((value) => !value)} className="absolute inset-y-0 right-0 grid w-10 place-items-center text-slate-500" aria-label={show ? "Ocultar palavra-passe" : "Mostrar palavra-passe"}>{show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div></div>
         <div><label htmlFor="confirm-password" className="block text-sm font-medium text-slate-700">Confirmar nova palavra-passe</label><Input id="confirm-password" type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} minLength={8} required className="mt-2 bg-white" /></div>
-        <div className="border-t border-slate-100 pt-4">
+        {accountRole === "empresa" && <div className="border-t border-slate-100 pt-4">
           <p className="text-sm font-semibold text-slate-800">Dados da empresa (opcional)</p>
           <p className="mt-1 text-xs text-slate-500">Podes completar estes dados agora ou mais tarde no painel.</p>
           <label htmlFor="company-name" className="mt-3 block text-sm font-medium text-slate-700">Nome da empresa</label>
           <Input id="company-name" value={companyName} onChange={(event) => setCompanyName(event.target.value)} maxLength={120} className="mt-2 bg-white" />
           <label htmlFor="company-nif" className="mt-3 block text-sm font-medium text-slate-700">NIF</label>
           <Input id="company-nif" value={companyNif} onChange={(event) => setCompanyNif(event.target.value)} maxLength={20} className="mt-2 bg-white" />
-        </div>
+        </div>}
         <Button type="submit" disabled={busy} className="h-11 w-full bg-emerald-700 hover:bg-emerald-800">{busy ? "A guardar…" : "Guardar palavra-passe e entrar"}</Button>
       </form>
       <div className="mt-6 flex items-center gap-2 text-xs text-slate-500"><ShieldCheck className="size-4 text-emerald-700" /> O link é pessoal e de utilização única.</div>
