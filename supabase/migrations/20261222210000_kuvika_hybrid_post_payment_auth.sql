@@ -57,19 +57,6 @@ $$;
 revoke all on function public.kuvika_complete_password_setup() from public, anon;
 grant execute on function public.kuvika_complete_password_setup() to authenticated;
 
--- Keep legacy accountant tiers in the catalogue for historical subscriptions,
--- but remove them from customer-facing selection. Gabinete Pro is the sole paid tier.
-update public.planos
-   set is_active = false, updated_at = now()
- where audience = 'contabilista'
-   and code in ('accountant_solo', 'accountant_enterprise');
-
-update public.planos
-   set nome = 'Gabinete Pro', preco_mensal = 20000,
-       max_managed_companies = 20, is_active = true,
-       updated_at = now()
- where code = 'accountant_pro' and audience = 'contabilista';
-
 -- Process both company and accountant purchases. A supplied product id is authoritative;
 -- slug is the next choice. Amount matching is only used when both identifiers are absent
 -- and must resolve to exactly one active plan.
