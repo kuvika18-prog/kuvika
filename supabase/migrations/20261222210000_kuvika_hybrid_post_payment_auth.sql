@@ -70,7 +70,7 @@ declare
   v_event text := p_payload->>'event';
   v_data jsonb := coalesce(p_payload->'data', '{}'::jsonb);
   v_sale text := v_data->>'saleId';
-  v_product text := coalesce(v_data#>>'{product,id}', v_data->>'product_id');
+  v_product text := nullif(coalesce(v_data#>>'{product,id}', v_data->>'product_id', ''), '');
   v_slug text := lower(coalesce(v_data->>'plan_slug', v_data#>>'{product,slug}', v_data#>>'{product,code}', ''));
   v_email text := lower(trim(coalesce(v_data#>>'{buyer,email}', v_data->>'email', '')));
   v_amount numeric := nullif(coalesce(v_data#>>'{product,price}', v_data->>'amount'), '')::numeric;
@@ -141,8 +141,8 @@ begin
     end if;
 
     select role into v_user_role from public.profiles where id=v_user_id;
-    if (v_plan.audience='contabilista' and v_user_role<>'contabilista')
-       or (v_plan.audience='empresa' and v_user_role<>'empresa') then
+    if (v_plan.audience='contabilista' and coalesce(v_user_role,'')<>'contabilista')
+       or (v_plan.audience='empresa' and coalesce(v_user_role,'')<>'empresa') then
       update public.billing_transactions set status='unmatched',processed_at=now(),updated_at=now()
        where id=v_tx.id;
       return jsonb_build_object('ok',true,'matched',false,'reason','ACCOUNT_ROLE_PLAN_MISMATCH');
