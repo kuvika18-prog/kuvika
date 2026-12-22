@@ -112,7 +112,7 @@ Deno.serve(async (request: Request) => {
   let magicLink: string | null = null;
   const buyerName = String(data.buyer?.name ?? data.name ?? "").trim() || "Cliente Kuvika";
   const phone = String(data.buyer?.phone ?? data.phone ?? "").trim();
-  const planCode = getPlanCode(data);
+  const planCode = getPlanCode(data);\n  if (planCode) data.plan_slug = planCode;
 
   if (event === "sale.approved") {
     const { data: existingProfile, error: profileError } = await admin.from("profiles").select("id,role,needs_password_setup,full_name").eq("email", email).maybeSingle();
