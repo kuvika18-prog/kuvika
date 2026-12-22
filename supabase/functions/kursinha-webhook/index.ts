@@ -55,6 +55,7 @@ function planEmailHtml(name: string, planCode: string, planName: string, amount:
       </div>
       <p>${needsSetup ? "Para proteger a sua conta, confirme o seu e-mail e defina uma palavra-passe pessoal antes de entrar no painel." : "O seu plano já está activo. Pode continuar directamente para o seu painel."}</p>
       <ul style="padding-left:20px;color:#365b55">${items}</ul>
+      <ul style="padding-left:20px;color:#365b55">${items}</ul>
       <p style="margin:30px 0"><a href="${actionUrl}" style="display:inline-block;background:#087f5b;color:#fff;text-decoration:none;padding:15px 22px;border-radius:10px;font-weight:bold">${cta}</a></p>
       <p style="font-size:12px;color:#64748b">Se não reconhece esta compra, contacte o suporte Kuvika. Por segurança, não partilhe este link.</p>
     </div>
@@ -171,9 +172,11 @@ Deno.serve(async (request: Request) => {
     }).eq("id", userId!);
     if (profileUpdateError) console.warn("[kursinha-webhook] Profile details were not fully synchronized.");
     if (createdUser && magicLink) {
-      const emailSent = await sendPlanEmail(email, buyerName, result.plan_code, planName, amount, magicLink, true);\n      result.email_sent = emailSent;
+      const emailSent = await sendPlanEmail(email, buyerName, result.plan_code, planName, amount, magicLink, true);
+      result.email_sent = emailSent;
     } else {
-      const emailSent = await sendPlanEmail(email, existingNameFallback(buyerName), result.plan_code, planName, amount, `${APP_URL}/login`, false);\n      result.email_sent = emailSent;
+      const emailSent = await sendPlanEmail(email, existingNameFallback(buyerName), result.plan_code, planName, amount, `${APP_URL}/login`, false);
+      result.email_sent = emailSent;
     }
   }
   return Response.json({ received: true, result });
