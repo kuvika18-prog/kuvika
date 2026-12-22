@@ -1,6 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { PasswordSetupGuard } from "@/components/auth/password-setup-guard";
 import { toast } from "sonner";
 import {
   Activity, Building2, CalendarClock, FileSpreadsheet, FileText, UserCircle,
@@ -97,8 +98,16 @@ function makeXlsx(rows: Record<string, unknown>[], explicitHeaders?: string[]) {
 
 
 export const Route = createFileRoute("/accountant/")({
-  beforeLoad: () => undefined,
-  component: AccountantPortal,
+  beforeLoad: async () => {
+    if (typeof window === "undefined") return;
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
+    const { data: profile, error } = await supabase.from("profiles")
+      .select("needs_password_setup").eq("id", session.user.id).maybeSingle();
+    if (error) throw error;
+    if (profile?.needs_password_setup) throw redirect({ to: "/definir-senha", replace: true });
+  },
+  component: () => <PasswordSetupGuard><AccountantPortal /></PasswordSetupGuard>,
 });
 
 function AccountantPortal() {
@@ -161,8 +170,8 @@ function AccountantPortal() {
     if (feature === "csv_export") return !!(planFeatures.csv_export || planFeatures.primavera_export || planFeatures.sage_export || planFeatures.advanced_excel_export);
     return !!planFeatures[feature];
   };
-  const askUpgrade = (reason: string, planCode = "accountant_pro") => {
-    setUpgradeReason(reason); setUpgradePlanCode(planCode); setUpgradeOpen(true);
+  const askUpgrade = (reason: string) => {
+    setUpgradeReason(reason); setUpgradePlanCode("accountant_pro"); setUpgradeOpen(true);
   };
   const featureAllowed = (feature: string, label: string) => {
     if (subscriptionExpired) { askUpgrade("A subscrição expirou. Renove o plano para " + label + "."); return false; }
@@ -624,7 +633,7 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
         <div><p className="text-xs text-slate-500">Tempo restante</p><p className="mt-1 font-semibold">{expiryDate ? `${Math.max(0,Math.ceil((expiryDate.getTime()-Date.now())/86400000))} dias` : "Data não configurada"}</p><p className="mt-1 text-xs text-slate-500">{expiryDate ? `Até ${expiryDate.toLocaleDateString("pt-AO")}${graceDate ? ` · tolerância até ${graceDate.toLocaleDateString("pt-AO")}` : ""}` : "Consulte as condições da oferta"}</p></div>
         <div><p className="text-xs text-slate-500">Empresas geridas</p><p className="mt-1 font-semibold">{companies.length} / {planLimit ?? "ilimitado"}</p><p className="mt-1 text-xs text-slate-500">A capacidade depende do plano ativo.</p></div>
         <div><p className="text-xs text-slate-500">Empresas geridas</p><p className="text-lg font-semibold">{companies.length} <span className="text-slate-400">/ {planLimit ?? "—"}</span></p></div>
-        <button onClick={()=>askUpgrade("Consulte os planos e condições de renovação.", "accountant_pro")} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">Gerir plano</button>
+        <button onClick={()=>askUpgrade("Consulte os planos e condições de renovação.")} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700">Gerir plano</button>
       </section>}
       {tab==="fiscal" && !companies.length && !accountantCodeCopied && <section className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3"><div className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-amber-100 text-amber-800"><AlertTriangle className="size-4"/></div><div><p className="text-sm font-semibold text-amber-950">A sua carteira ainda não tem empresas vinculadas</p><p className="mt-1 text-sm text-amber-800">O Radar Fiscal está pronto. Assim que uma empresa concluir o vínculo, os comprovativos, alertas e totais aparecerão aqui. Consulte o seu código em Configurações para o partilhar com os clientes.</p></div></section>}
       {tab==="fiscal" && <div className="space-y-5">{!companies.length && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">O Radar Fiscal está pronto. Assim que uma empresa concluir o vínculo, os comprovativos, alertas e totais aparecerão aqui.</div>}
@@ -659,7 +668,7 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
       {tab==="partner" && <div className="grid gap-5 lg:grid-cols-2"><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Programa de parceria</h2><p className="mt-3 text-sm text-slate-500">Código exclusivo</p><p className="text-2xl font-bold tracking-wide">{profile?.referral_code || "Código não atribuído"}</p><p className="mt-2 break-all text-sm text-emerald-700">{profile?.referral_code ? "https://kuvika.online/register?ref="+profile.referral_code : "Solicite a atribuição do código ao suporte."}</p><div className="mt-5 rounded-xl bg-slate-50 p-4"><p className="text-sm text-slate-500">Nível actual · {referralCount} empresas activas vinculadas</p><p className="mt-1 text-3xl font-bold text-emerald-600">{commissionRate}%</p><p className="text-sm font-semibold">{referralCount>=20?"Parceiro Embaixador":referralCount>=5?"Gabinete Certificado":"Parceiro Iniciante"}</p><p className="mt-2 text-xs text-slate-500">Escada indicativa: 20% (1–4), 25% (5–19), 30% (20+). O apuramento financeiro efectivo depende dos registos de comissão aprovados.</p></div><div className="mt-5 border-t pt-4"><h3 className="font-semibold">Empresas indicadas</h3>{visibleReferrals.slice(0,20).map(r=><div key={r.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{r.referral_code} · {r.status}</span><b>{money(r.commission_amount)}</b></div>)}{!visibleReferrals.length&&<p className="mt-2 text-xs text-slate-500">Sem indicações registadas para a selecção actual.</p>}</div></section><section className="rounded-xl border border-slate-200 bg-white p-5"><h2 className="font-semibold">Extrato de comissões</h2><Metric title="Saldo de comissões não pagas" value={money(commissionBalance)} icon={Wallet}/><p className="mt-4 text-xs text-slate-500">IBAN de resgate: {profile?.payout_iban || "Não configurado"}</p><div className="mt-4 space-y-2">{visibleCommissions.slice(0,30).map(c=><div key={c.id} className="flex justify-between gap-3 border-t py-2 text-sm"><span>{dateLabel(c.periodo)} · {c.status}</span><b>{money(c.valor_comissao)}</b></div>)}{!visibleCommissions.length&&<p className="py-4 text-sm text-slate-500">Ainda não existem comissões para a selecção actual.</p>}</div></section></div>}
       </div>
     </main>
-    {upgradeOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="accountant-upgrade-title"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Kuvika · Planos</p><h2 id="accountant-upgrade-title" className="mt-1 text-xl font-bold">Upgrade necessário</h2></div><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar">✕</button></div><p className="mt-3 text-sm text-slate-600">{upgradeReason}</p><div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="font-semibold">{upgradePlanCode==="accountant_enterprise"?"Gabinete Enterprise":"Gabinete Pro"}</p><p className="mt-1 text-sm text-slate-600">{upgradePlanCode==="accountant_enterprise"?"Até 50 empresas · colaboradores ilimitados · ferramentas avançadas":"Até 20 empresas · 4 colaboradores · Excel/ERP · alertas"}</p></div><div className="mt-5 flex flex-wrap justify-end gap-2"><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Agora não</button><button onClick={()=>void goToUpgrade()} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white">Continuar para upgrade</button></div><p className="mt-3 text-[11px] text-slate-500">O checkout Kursinha do Gabinete Pro será disponibilizado após a configuração do respetivo link. Até lá, contacte a equipa Kuvika.</p></div></div>}
+    {upgradeOpen && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="accountant-upgrade-title"><div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Kuvika · Planos</p><h2 id="accountant-upgrade-title" className="mt-1 text-xl font-bold">Upgrade necessário</h2></div><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar">✕</button></div><p className="mt-3 text-sm text-slate-600">{upgradeReason}</p><div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="font-semibold">Gabinete Pro</p><p className="mt-1 text-sm text-slate-600">Até 20 empresas · Exportação Primavera/Sage e Excel avançado · Fecho fiscal e alertas</p></div><div className="mt-5 flex flex-wrap justify-end gap-2"><button onClick={()=>setUpgradeOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm">Agora não</button><button onClick={()=>void goToUpgrade()} className="rounded-lg bg-[#111827] px-4 py-2 text-sm font-semibold text-white">Continuar para upgrade</button></div><p className="mt-3 text-[11px] text-slate-500">O checkout Kursinha do Gabinete Pro será disponibilizado após a configuração do respetivo link. Até lá, contacte a equipa Kuvika.</p></div></div>}
   </div>;
 }
 
