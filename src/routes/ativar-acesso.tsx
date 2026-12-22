@@ -29,8 +29,10 @@ function ActivateAccessPage() {
           await navigate({ to: "/definir-senha", replace: true });
           return;
         }
+        const { data: roleProfile } = await supabase.from("profiles").select("role").eq("id", data.session.user.id).maybeSingle();
+        const destination = roleProfile?.role === "contabilista" ? "/accountant" : "/app/dashboard";
         setBusy(false);
-        window.setTimeout(() => { void navigate({ to: "/app/dashboard", replace: true }); }, 3000);
+        window.setTimeout(() => { void navigate({ to: destination, replace: true }); }, 3000);
       } else {
         setBusy(false);
       }
