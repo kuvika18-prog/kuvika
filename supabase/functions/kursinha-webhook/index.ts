@@ -2,40 +2,83 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 
 const encoder = new TextEncoder();
+const APP_URL = "https://kuvika.online";
 
 function toHex(bytes: ArrayBuffer): string {
   return Array.from(new Uint8Array(bytes), (value) => value.toString(16).padStart(2, "0")).join("");
 }
-
 function constantTimeEqual(left: string, right: string): boolean {
   if (left.length !== right.length) return false;
   let difference = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
-  }
+  for (let index = 0; index < left.length; index += 1) difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
   return difference === 0;
 }
-
 async function verifySignature(rawBody: string, header: string | null, secret: string): Promise<boolean> {
-  if (!header || !header.startsWith("sha256=")) return false;
-  const received = header.slice("sha256=".length).trim().toLowerCase();
+  if (!header?.startsWith("sha256=")) return false;
+  const received = header.slice(7).trim().toLowerCase();
   if (!/^[a-f0-9]{64}$/.test(received)) return false;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  const digest = await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody));
-  return constantTimeEqual(toHex(digest), received);
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return constantTimeEqual(toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody))), received);
+}
+function getPlanCode(data: Record<string, any>): string {
+  const raw = String(data.plan_slug ?? data.product?.slug ?? data.product?.code ?? "").toLowerCase().trim();
+  const aliases: Record<string, string> = {
+    basico: "empresa_basico", basic: "empresa_basico", empresa_basico: "empresa_basico",
+    pro: data.buyer?.role === "contabilista" ? "accountant_pro" : "empresa_pro",
+    empresa_pro: "empresa_pro", premium: "empresa_premium", empresa_premium: "empresa_premium",
+    gabinete_pro: "accountant_pro", accountant_pro: "accountant_pro",
+  };
+  return aliases[raw] ?? raw;
+}
+function planEmailHtml(name: string, planName: string, amount: string, actionUrl: string, needsSetup: boolean): string {
+  const firstName = name.trim().split(/\s+/)[0] || "Cliente";
+  const cta = needsSetup ? "Confirmar e-mail, criar senha e aceder ao Painel Kuvika" : "Aceder ao Painel Kuvika";
+  return `<!doctype html><html lang="pt"><body style="margin:0;background:#f3f7f6;font-family:Arial,sans-serif;color:#102a43">
+  <div style="max-width:620px;margin:32px auto;background:#fff;border-radius:20px;overflow:hidden">
+    <div style="padding:30px 36px;background:linear-gradient(120deg,#075e54,#1267a5);color:#fff">
+      <div style="font-size:13px;letter-spacing:2px;font-weight:bold">KUVIKA</div>
+      <h1 style="margin:18px 0 6px;font-size:27px">Pagamento confirmado!</h1>
+      <p style="margin:0;color:#e4f5f2">A sua operação está pronta para avançar.</p>
+    </div>
+    <div style="padding:34px 36px">
+      <p>Olá, ${firstName},</p>
+      <p>Confirmámos o pagamento do seu plano <strong>${planName}</strong> no valor de <strong>${amount} Kz/mês</strong>.</p>
+      <div style="margin:24px 0;padding:18px;background:#eef8f5;border:1px solid #d2eee5;border-radius:12px">
+        <div style="font-size:12px;color:#47736b">PLANO ACTIVADO</div><div style="font-size:22px;font-weight:bold;color:#075e54;margin-top:5px">${planName}</div>
+      </div>
+      <p>${needsSetup ? "Para proteger a sua conta, confirme o seu e-mail e defina uma palavra-passe pessoal antes de entrar no painel." : "O seu plano já está activo. Pode continuar directamente para o seu painel."}</p>
+      <p style="margin:30px 0"><a href="${actionUrl}" style="display:inline-block;background:#087f5b;color:#fff;text-decoration:none;padding:15px 22px;border-radius:10px;font-weight:bold">${cta}</a></p>
+      <p style="font-size:12px;color:#64748b">Se não reconhece esta compra, contacte o suporte Kuvika. Por segurança, não partilhe este link.</p>
+    </div>
+    <div style="padding:18px 36px;background:#f8fafc;color:#64748b;font-size:12px">Kuvika · Fintech &amp; Conciliação · <a href="https://kuvika.online" style="color:#087f5b">kuvika.online</a></div>
+  </div></body></html>`;
+}
+async function sendPlanEmail(to: string, name: string, planName: string, amount: string, actionUrl: string, needsSetup: boolean) {
+  const apiKey = Deno.env.get("RESEND_API_KEY");
+  const from = Deno.env.get("EMAIL_FROM");
+  if (!apiKey || !from) {
+    console.warn("[kursinha-webhook] Email provider is not configured; activation email was not sent.");
+    return false;
+  }
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from, to: [to],
+      subject: `Kuvika | Plano ${planName} confirmado`,
+      html: planEmailHtml(name, planName, amount, actionUrl, needsSetup),
+    }),
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    console.error("[kursinha-webhook] Transactional email provider returned an error", { status: response.status, detail: detail.slice(0, 300) });
+    return false;
+  }
+  return true;
 }
 
 Deno.serve(async (request: Request) => {
-  if (request.method !== "POST") {
-    return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-  }
-
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
   const secret = Deno.env.get("KURSINHA_WEBHOOK_SECRET");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -45,42 +88,87 @@ Deno.serve(async (request: Request) => {
   }
 
   const rawBody = await request.text();
-  const signature = request.headers.get("X-Webhook-Signature");
-  if (!(await verifySignature(rawBody, signature, secret))) {
-    return new Response("Invalid signature", { status: 401 });
+  if (!(await verifySignature(rawBody, request.headers.get("X-Webhook-Signature"), secret))) return new Response("Invalid signature", { status: 401 });
+
+  let payload: Record<string, any>;
+  try { payload = JSON.parse(rawBody); } catch { return new Response("Invalid JSON", { status: 400 }); }
+  const data = payload.data ?? {};
+  const event = String(payload.event ?? "");
+  const email = String(data.buyer?.email ?? data.email ?? "").trim().toLowerCase();
+  const saleId = String(data.saleId ?? "");
+  if (!["sale.pending", "sale.approved", "sale.cancelled"].includes(event) || !saleId) return new Response("Invalid Kursinha event", { status: 400 });
+  if (event === "sale.approved" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return new Response("Buyer email is required", { status: 400 });
+
+  const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  let createdUser = false;
+  let userId: string | null = null;
+  let magicLink: string | null = null;
+  const buyerName = String(data.buyer?.name ?? data.name ?? "").trim() || "Cliente Kuvika";
+  const phone = String(data.buyer?.phone ?? data.phone ?? "").trim();
+  const planCode = getPlanCode(data);
+
+  if (event === "sale.approved") {
+    const { data: existingProfile, error: profileError } = await admin.from("profiles").select("id,role,needs_password_setup,full_name").eq("email", email).maybeSingle();
+    if (profileError) {
+      console.error("[kursinha-webhook] Profile lookup failed", { message: profileError.message });
+      return new Response("Could not resolve buyer", { status: 500 });
+    }
+    userId = existingProfile?.id ?? null;
+
+    if (!userId) {
+      const isAccountant = planCode === "accountant_pro";
+      const metadata = isAccountant
+        ? { full_name: buyerName, phone, role: "contabilista", professional_name: buyerName, professional_phone: phone, office: "" }
+        : { full_name: buyerName, phone, role: "empresa", company_name: `Empresa de ${buyerName}`, nif: "PENDENTE", province: "Por definir", sector: "Por definir" };
+      const { data: created, error: createError } = await admin.auth.admin.createUser({
+        email, email_confirm: true, user_metadata: metadata,
+      });
+      if (createError || !created.user) {
+        console.error("[kursinha-webhook] Auth user creation failed", { message: createError?.message ?? "No user returned" });
+        return new Response("Could not create buyer account", { status: 500 });
+      }
+      userId = created.user.id;
+      createdUser = true;
+      const { error: flagError } = await admin.from("profiles").update({ needs_password_setup: true }).eq("id", userId);
+      if (flagError) {
+        console.error("[kursinha-webhook] Could not set password setup flag", { message: flagError.message });
+        return new Response("Could not prepare buyer account", { status: 500 });
+      }
+      const { data: linkData, error: linkError } = await admin.auth.admin.generateLink({
+        type: "magiclink", email,
+        options: { redirectTo: `${APP_URL}/definir-senha` },
+      });
+      if (linkError || !linkData.properties?.action_link) {
+        console.error("[kursinha-webhook] Could not generate activation link", { message: linkError?.message ?? "No action link returned" });
+        return new Response("Could not generate activation link", { status: 500 });
+      }
+      magicLink = linkData.properties.action_link;
+    }
+
+    payload._kuvika = { ...(payload._kuvika ?? {}), user_id: userId, created_user: createdUser };
   }
 
-  let payload: Record<string, unknown>;
-  try {
-    payload = JSON.parse(rawBody) as Record<string, unknown>;
-  } catch {
-    return new Response("Invalid JSON", { status: 400 });
-  }
-
-  const data = payload.data as Record<string, unknown> | undefined;
-  if (
-    !["sale.pending", "sale.approved", "sale.cancelled"].includes(String(payload.event)) ||
-    typeof data?.saleId !== "string" ||
-    !data.saleId
-  ) {
-    return new Response("Invalid Kursinha event", { status: 400 });
-  }
-
-  const supabase = createClient(supabaseUrl, serviceRoleKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-  const { data: result, error } = await supabase.rpc("kuvika_process_kursinha_event", {
-    p_payload: payload,
-  });
-
+  const { data: result, error } = await admin.rpc("kuvika_process_kursinha_event", { p_payload: payload });
   if (error) {
-    console.error("[kursinha-webhook] Database processing failed", {
-      event: payload.event,
-      saleId: data.saleId,
-      message: error.message,
-    });
+    console.error("[kursinha-webhook] Database processing failed", { event, saleId, message: error.message });
     return new Response("Could not process webhook", { status: 500 });
   }
 
+  if (event === "sale.approved" && result?.activated) {
+    const { data: plan } = await admin.from("planos").select("nome,preco_mensal").eq("code", result.plan_code).maybeSingle();
+    const planName = plan?.nome ?? result.plan_code;
+    const amount = String(plan?.preco_mensal ?? data.product?.price ?? "");
+    const { error: profileUpdateError } = await admin.from("profiles").update({
+      full_name: buyerName, phone: phone || undefined,
+    }).eq("id", userId!);
+    if (profileUpdateError) console.warn("[kursinha-webhook] Profile details were not fully synchronized.");
+    if (createdUser && magicLink) {
+      await sendPlanEmail(email, buyerName, planName, amount, magicLink, true);
+    } else {
+      await sendPlanEmail(email, existingNameFallback(buyerName), planName, amount, `${APP_URL}/login`, false);
+    }
+  }
   return Response.json({ received: true, result });
 });
+
+function existingNameFallback(value: string): string { return value || "Cliente Kuvika"; }
