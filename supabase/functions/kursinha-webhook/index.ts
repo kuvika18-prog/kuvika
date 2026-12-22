@@ -91,7 +91,7 @@ async function sendPlanEmail(to: string, name: string, planCode: string, planNam
 }
 
 async function sendWhatsAppNotification(companyId: string, phoneNumber: string, message: string): Promise<boolean> {
-  const baseUrl = Deno.env.get("KUVIKA_WHATSAPP_API_URL")?.replace(/\\/$/, "");
+  const baseUrl = Deno.env.get("KUVIKA_WHATSAPP_API_URL")?.replace(/\/$/, "");
   const token = Deno.env.get("KUVIKA_INTERNAL_API_TOKEN");
   if (!baseUrl || !token || !phoneNumber) return false;
   try {
