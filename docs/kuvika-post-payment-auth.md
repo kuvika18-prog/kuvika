@@ -15,6 +15,8 @@ Configurar no Supabase, sem os partilhar no GitHub ou no chat:
 - `KURSINHA_WEBHOOK_SECRET`: o mesmo valor configurado na Kursinha.
 - `RESEND_API_KEY`: chave privada da conta Resend.
 - `EMAIL_FROM`: remetente verificado, por exemplo `Kuvika <notificacoes@kuvika.online>`.
+- `KUVIKA_WHATSAPP_API_URL`: URL base do backend Railway Baileys.
+- `KUVIKA_INTERNAL_API_TOKEN`: token interno partilhado apenas entre a Edge Function e o backend Railway.
 
 O domínio kuvika.online deve ser verificado no Resend (SPF, DKIM e, recomendado, DMARC). O webhook mantém a validação HMAC-SHA256 do corpo bruto.
 
