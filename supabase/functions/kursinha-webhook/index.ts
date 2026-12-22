@@ -21,7 +21,7 @@ async function verifySignature(rawBody: string, header: string | null, secret: s
   return constantTimeEqual(toHex(await crypto.subtle.sign("HMAC", key, encoder.encode(rawBody))), received);
 }
 function getPlanCode(data: Record<string, any>): string {
-  const raw = String(data.plan_slug ?? data.product?.slug ?? data.product?.code ?? "").toLowerCase().trim();
+  const raw = String(data.plan_slug ?? data.product?.slug ?? data.product?.code ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().trim().replace(/\\s+/g, "_");
   const aliases: Record<string, string> = {
     basico: "empresa_basico", basic: "empresa_basico", empresa_basico: "empresa_basico",
     pro: data.buyer?.role === "contabilista" ? "accountant_pro" : "empresa_pro",
@@ -30,9 +30,16 @@ function getPlanCode(data: Record<string, any>): string {
   };
   return aliases[raw] ?? raw;
 }
-function planEmailHtml(name: string, planName: string, amount: string, actionUrl: string, needsSetup: boolean): string {
+function planEmailHtml(name: string, planCode: string, planName: string, amount: string, actionUrl: string, needsSetup: boolean): string {
   const firstName = name.trim().split(/\s+/)[0] || "Cliente";
   const cta = needsSetup ? "Confirmar e-mail, criar senha e aceder ao Painel Kuvika" : "Aceder ao Painel Kuvika";
+  const highlights: Record<string, string[]> = {
+    empresa_basico: ["Até 150 comprovativos por mês", "Auditoria forense de PDFs e alertas de compensação", "Um número de WhatsApp e categorias padrão"],
+    empresa_pro: ["Até 500 comprovativos por mês e dois números de WhatsApp", "Categorias personalizadas e planilha viva", "Exportação CSV/PGC e retenção provisória"],
+    empresa_premium: ["Comprovativos ilimitados e múltiplas filiais", "Múltiplos WhatsApps e IBANs", "Integração e exportação Primavera/Sage"],
+    accountant_pro: ["Até 20 empresas vinculadas", "Exportação ERP Primavera/Sage e Excel avançado", "Fecho fiscal, mapeamento PGC e alertas de pendências"],
+  };
+  const items = (highlights[planCode] ?? []).map((item) => "<li style='margin:8px 0'>" + item + "</li>").join("");
   return `<!doctype html><html lang="pt"><body style="margin:0;background:#f3f7f6;font-family:Arial,sans-serif;color:#102a43">
   <div style="max-width:620px;margin:32px auto;background:#fff;border-radius:20px;overflow:hidden">
     <div style="padding:30px 36px;background:linear-gradient(120deg,#075e54,#1267a5);color:#fff">
@@ -53,7 +60,7 @@ function planEmailHtml(name: string, planName: string, amount: string, actionUrl
     <div style="padding:18px 36px;background:#f8fafc;color:#64748b;font-size:12px">Kuvika · Fintech &amp; Conciliação · <a href="https://kuvika.online" style="color:#087f5b">kuvika.online</a></div>
   </div></body></html>`;
 }
-async function sendPlanEmail(to: string, name: string, planName: string, amount: string, actionUrl: string, needsSetup: boolean) {
+async function sendPlanEmail(to: string, name: string, planCode: string, planName: string, amount: string, actionUrl: string, needsSetup: boolean) {
   const apiKey = Deno.env.get("RESEND_API_KEY");
   const from = Deno.env.get("EMAIL_FROM");
   if (!apiKey || !from) {
@@ -66,7 +73,7 @@ async function sendPlanEmail(to: string, name: string, planName: string, amount:
     body: JSON.stringify({
       from, to: [to],
       subject: `Kuvika | Plano ${planName} confirmado`,
-      html: planEmailHtml(name, planName, amount, actionUrl, needsSetup),
+      html: planEmailHtml(name, planCode, planName, amount, actionUrl, needsSetup),
     }),
   });
   if (!response.ok) {
@@ -163,9 +170,9 @@ Deno.serve(async (request: Request) => {
     }).eq("id", userId!);
     if (profileUpdateError) console.warn("[kursinha-webhook] Profile details were not fully synchronized.");
     if (createdUser && magicLink) {
-      await sendPlanEmail(email, buyerName, planName, amount, magicLink, true);
+      const emailSent = await sendPlanEmail(email, buyerName, result.plan_code, planName, amount, magicLink, true);\n      result.email_sent = emailSent;
     } else {
-      await sendPlanEmail(email, existingNameFallback(buyerName), planName, amount, `${APP_URL}/login`, false);
+      const emailSent = await sendPlanEmail(email, existingNameFallback(buyerName), result.plan_code, planName, amount, `${APP_URL}/login`, false);\n      result.email_sent = emailSent;
     }
   }
   return Response.json({ received: true, result });
