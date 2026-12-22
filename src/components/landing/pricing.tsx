@@ -40,14 +40,15 @@ const PLANS: Record<Audience, Plan[]> = {
   ],
   contabilista: [
     {
-      name: "Contabilista Gratuito", description: "Portal de auditoria para uma carteira inicial de clientes.",
-      price: "0", featured: false, free: true,
-      features: ["Até 5 empresas vinculadas", "Auditoria multiempresa", "Consulta de comprovativos e PDFs originais", "Mapeamento PGC e painel fiscal", "Exportação CSV/XLSX"],
-    },
-    {
-      name: "Gabinete Pro", description: "Mais capacidade para gabinetes de contabilidade em crescimento.",
-      price: "20.000", featured: true,
-      features: ["Até 20 empresas vinculadas", "Tudo do plano gratuito", "Exportação ERP Primavera/Sage", "Ferramentas avançadas de fecho fiscal", "Alertas e gestão de pendências"],
+      name: "Gabinete Pro",
+      description: "Um único plano completo para gabinetes de contabilidade que precisam de produtividade e controlo multiempresa.",
+      price: "20.000",
+      featured: true,
+      features: [
+        "Até 20 empresas vinculadas",
+        "Exportação ERP Primavera/Sage e Excel avançado",
+        "Fecho fiscal, mapeamento PGC e alertas de pendências",
+      ],
     },
   ],
 };
@@ -70,12 +71,12 @@ export function PricingSection() {
           </div>
         </Reveal>
         <Reveal className="mt-14">
-          <div className={cn("grid items-stretch gap-6 rounded-[2rem] bg-background p-5 shadow-float sm:p-6 lg:gap-0 lg:p-0 lg:px-4", audience === "empresa" ? "lg:grid-cols-4" : "lg:grid-cols-2 lg:mx-auto lg:max-w-4xl")}>
+          <div className={cn("grid items-stretch gap-6 rounded-[2rem] bg-background p-5 shadow-float sm:p-6 lg:gap-0 lg:p-0 lg:px-4", audience === "empresa" ? "lg:grid-cols-4" : "lg:grid-cols-1 lg:mx-auto lg:max-w-xl")}>
             {PLANS[audience].map((plan) => <PlanCard key={audience + "-" + plan.name} plan={plan} />)}
           </div>
         </Reveal>
         <p className="mx-auto mt-10 max-w-3xl text-center text-xs leading-5 text-muted-foreground">
-          Valores em Kwanzas. Para ativação automática, crie primeiro a sua conta Kuvika e utilize no checkout o mesmo email da conta. A oferta gratuita empresarial inclui 20 validações únicas durante 30 dias.
+          Valores em Kwanzas. Para ativação automática, utilize no checkout o mesmo e-mail da sua conta Kuvika. O plano Gabinete Pro é o único plano pago apresentado para contabilistas; o checkout será ligado após disponibilização do link Kursinha.
         </p>
       </div>
     </section>
