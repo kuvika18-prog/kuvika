@@ -27,7 +27,8 @@ type Receipt = {
   reference: string | null; fraud_score: number | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean; category_id?: string | null; source_bank_code?: string | null; destination_bank_code?: string | null; compensation_status?: string | null; estimated_settlement_from?: string | null; estimated_settlement_until?: string | null;
 };
 type Rule = { id: string; company_id: string; match_keyword: string; pgc_account_code: string; pgc_account_name: string; tax_type: string | null; is_active: boolean; priority: number };
-type Annotation = { id: string; company_id: string; bank_transaction_id: string | null; receipt_id: string | null; pgc_account_code: string | null; pgc_account_name: string | null; retencao_fonte: boolean; retencao_taxa: number | null; retencao_valor: number | null; valor_bruto: number | null; valor_liquido: number | null; retencao_confirmada: boolean };\ntype ReceiptCategory = { id: string; company_id: string; name: string; pgc_root_code: string; retention_enabled: boolean; retention_rate: number; is_active: boolean };
+type Annotation = { id: string; company_id: string; bank_transaction_id: string | null; receipt_id: string | null; pgc_account_code: string | null; pgc_account_name: string | null; retencao_fonte: boolean; retencao_taxa: number | null; retencao_valor: number | null; valor_bruto: number | null; valor_liquido: number | null; retencao_confirmada: boolean };
+type ReceiptCategory = { id: string; company_id: string; name: string; pgc_root_code: string; retention_enabled: boolean; retention_rate: number; is_active: boolean };
 
 const money = (value: number | null | undefined) => new Intl.NumberFormat("pt-AO", { maximumFractionDigits: 2 }).format(Number(value || 0)) + " Kz";
 const dateLabel = (value: string | null | undefined) => value ? new Date(value).toLocaleDateString("pt-AO") : "—";
@@ -218,11 +219,13 @@ function AccountantPortal() {
         supabase.from("solicitacoes_contabilista").select("*").eq("contabilista_id", auth.user.id).order("created_at", { ascending: false }).limit(500),
         supabase.from("company_fiscal_profiles").select("*").eq("contabilista_id", auth.user.id).in("company_id", companyIds),
         supabase.from("bank_accounts").select("id,company_id,bank_code,holder_name,iban,is_active").in("company_id", companyIds).eq("is_active", true),
-        supabase.from("pgc_accounts").select("id,company_id,bank_account_id,account_code,account_name,is_active").eq("accountant_user_id", auth.user.id).in("company_id", companyIds)
+        supabase.from("pgc_accounts").select("id,company_id,bank_account_id,account_code,account_name,is_active").eq("accountant_user_id", auth.user.id).in("company_id", companyIds),
+        supabase.from("receipt_categories").select("id,company_id,name,pgc_root_code,retention_enabled,retention_rate,is_active").in("company_id", companyIds).eq("is_active", true).order("sort_order")
       ]);
       for (const result of [tx, rc, ru, an, rq, fp, ba, pg, cats]) if (result.error) throw result.error;
       setTransactions((tx.data ?? []) as Transaction[]);
-      setReceipts((rc.data ?? []) as Receipt[]);\n      setReceiptCategories((cats.data ?? []) as ReceiptCategory[]);
+      setReceipts((rc.data ?? []) as Receipt[]);
+      setReceiptCategories((cats.data ?? []) as ReceiptCategory[]);
       setRules((ru.data ?? []) as Rule[]);
       setAnnotations((an.data ?? []) as Annotation[]);
       setRequests(rq.data ?? []);
