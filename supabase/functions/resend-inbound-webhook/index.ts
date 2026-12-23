@@ -211,6 +211,76 @@ async function classifyPdfBeforeStorage(bytes: Uint8Array): Promise<{ classifica
   }
 }
 
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&amp;/gi, "&")
+    .replace(/&#x3d;/gi, "=")
+    .replace(/&#61;/gi, "=")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'");
+}
+
+function findGoogleForwardingConfirmationLink(html: string, text: string): string | null {
+  const htmlLinks = [...html.matchAll(/href\\s*=\\s*["']([^"']+)["']/gi)].map((match) => match[1]);
+  const textLinks = text.match(/https:\\/\\/[^\\s<>"']+/gi) ?? [];
+  for (const candidate of [...htmlLinks, ...textLinks]) {
+    try {
+      const url = new URL(decodeHtmlEntities(candidate).trim().replace(/[),.;]+$/, ""));
+      if (url.protocol === "https:" && ["mail.google.com", "mail-settings.google.com"].includes(url.hostname)) {
+        return url.toString();
+      }
+    } catch {
+      // Ignore malformed or non-URL content from the untrusted email.
+    }
+  }
+  return null;
+}
+
+async function captureGoogleForwardingConfirmation(
+  emailId: string,
+  companyId: string,
+  recipientAddress: string,
+): Promise<boolean> {
+  const response = await fetch(
+    `https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`,
+    { headers: { Authorization: `Bearer ${RESEND_API_KEY}` } },
+  );
+  if (!response.ok) throw new Error(`Resend received-email retrieval failed with HTTP ${response.status}`);
+  const email = await response.json() as {
+    from?: string;
+    to?: string[];
+    subject?: string;
+    html?: string | null;
+    text?: string | null;
+  };
+  const sender = email.from ? extractEmailAddress(email.from) : null;
+  const subject = email.subject ?? "";
+  if (
+    !sender ||
+    !["forwarding-noreply@google.com", "forwarding-noreply@googlemail.com"].includes(sender) ||
+    !/gmail.*forward|forward.*gmail/i.test(subject)
+  ) return false;
+
+  const recipients = getRecipientAddresses(email.to);
+  if (!recipients.includes(recipientAddress)) return false;
+
+  const confirmationUrl = findGoogleForwardingConfirmationLink(email.html ?? "", email.text ?? "");
+  if (!confirmationUrl) return false;
+
+  const { error } = await supabase.from("inbound_email_forwarding_verifications").upsert({
+    company_id: companyId,
+    email_id: emailId,
+    provider: "google",
+    sender_email: sender,
+    email_subject: subject.slice(0, 998),
+    confirmation_url: confirmationUrl,
+    expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+  }, { onConflict: "email_id" });
+  if (error) throw new Error(`Could not store Google forwarding confirmation: ${error.message}`);
+  return true;
+}
+
 async function handleReceivedEmail(request: Request): Promise<Response> {
   if (!RESEND_WEBHOOK_SECRET) {
     return new Response("Webhook signing secret is not configured", { status: 503 });
@@ -240,8 +310,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
 
   const { data: integrations, error: integrationError } = await supabase
     .from("company_email_integrations")
-    .select("company_id,inbound_email_address")
-    .eq("integration_status", "active")
+    .select("company_id,inbound_email_address,integration_status")
     .in("inbound_email_address", recipients);
 
   if (integrationError) throw new Error(`Company email lookup failed: ${integrationError.message}`);
@@ -260,7 +329,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
       email_subject: (event.data?.subject ?? "").slice(0, 998),
       processing_status: "rejected",
       last_error: matchedCompanies.length === 0
-        ? "No active Kuvika inbound address matched the recipient."
+        ? "No Kuvika inbound address matched the recipient."
         : "Ambiguous inbound recipient mapped to more than one company.",
       received_at: receivedAt,
     }, { onConflict: "email_id" });
@@ -269,9 +338,19 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
   }
 
   const companyId = matchedCompanies[0];
+  const matchedIntegration = (integrations ?? []).find((row) => row.company_id === companyId);
   const recipientAddress = recipients.find((address) =>
     (integrations ?? []).some((row) => row.company_id === companyId && row.inbound_email_address === address)
   ) ?? recipients[0];
+
+  // Paused addresses accept only a manual Google forwarding-verification link.
+  // No attachment processing, storage upload, or automatic link execution occurs.
+  if (matchedIntegration?.integration_status !== "active") {
+    const captured = await captureGoogleForwardingConfirmation(emailId, companyId, recipientAddress);
+    return new Response(captured
+      ? "Google forwarding confirmation is ready for the company administrator"
+      : "Paused address; non-verification email ignored", { status: 200 });
+  }
 
   const { data: existingLog, error: existingLogError } = await supabase
     .from("inbound_email_logs")
