@@ -276,7 +276,7 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
                         <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                         <div className="min-w-0">
                           <p className="truncate text-sm">{attachment.file_name}</p>
-                          {attachment.last_error && <p className="text-xs text-red-600">{attachment.last_error}</p>}
+                          {attachment.last_error && <p className={`text-xs ${attachment.processing_status === "failed" || attachment.processing_status === "rejected" ? "text-red-600" : "text-amber-700"}`}>{attachment.last_error}</p>}
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
