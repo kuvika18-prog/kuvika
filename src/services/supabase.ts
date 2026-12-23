@@ -189,7 +189,7 @@ function toReceipt(row: any): Receipt {
     receiptPayerName: row.receipt_payer_name ?? row.originator_name ?? extracted.originator_name ?? null,
     whatsappSenderName: row.whatsapp_sender_name ?? row.sender_push_name ?? null,
     bank: (row.bank_code ?? "OUTRO") as BankCode,
-    channel: certificate.bank ?? row.payment_method ?? row.bank_code ?? "Não identificado",
+    channel: row.source === "email" ? "E-mail" : row.source === "whatsapp" ? "WhatsApp" : "Upload manual",
     method: row.payment_method ?? "outro",
     reference: row.reference ?? extracted.reference ?? "Sem referência",
     amount: row.amount == null ? 0 : Number(row.amount),
