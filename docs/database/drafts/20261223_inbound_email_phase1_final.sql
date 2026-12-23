@@ -1036,7 +1036,7 @@ declare
   v_open integer;
   v_status text;
 begin
-  v_email_id := coalesce(new.email_id,old.email_id);
+  v_email_id := new.email_id;
 
   select count(*)::integer,
     count(*) filter(where processing_status='approved')::integer,
@@ -1053,7 +1053,7 @@ begin
   v_status := case
     when v_pdf=0 then 'no_pdf'
     when v_open>0 then 'processing'
-    when v_failed>0 and (v_approved+v_rejected+v_duplicate+v_quota)>0 then 'partial_failed'
+    when v_failed>0 and (v_approved+v_rejected+v_duplicate+v_quota+v_review)>0 then 'partial_failed'
     when v_failed>0 then 'failed'
     else 'processed'
   end;
