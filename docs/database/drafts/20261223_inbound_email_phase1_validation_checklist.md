@@ -75,7 +75,7 @@
 
 ## Limites de plano confirmados no esquema actual
 
-- Trial: 20 inbound; WhatsApp mantém 20.
+- Trial: 20 inbound no período total de trial; WhatsApp mantém a sua quota independente de 20.
 - Básico: 150 inbound; WhatsApp mantém 150.
 - Pro: 1.000 inbound; WhatsApp mantém 500.
 - Premium: ilimitado (`NULL`) em ambos.
