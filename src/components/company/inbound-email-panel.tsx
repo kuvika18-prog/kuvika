@@ -12,10 +12,17 @@ type Integration = {
 
 type EmailLog = {
   id: string;
+  company_id: string;
   email_id: string;
   sender_email: string | null;
   email_subject: string | null;
   processing_status: string;
+  total_attachments_pdf: number;
+  valid_proofs_count: number;
+  rejected_proofs_count: number;
+  duplicate_proofs_count: number;
+  ignored_non_financial_count: number;
+  inconclusive_count: number;
   pdf_found_count: number;
   approved_count: number;
   rejected_count: number;
@@ -28,6 +35,7 @@ type EmailLog = {
 
 type Attachment = {
   id: string;
+  company_id: string;
   email_id: string;
   file_name: string;
   processing_status: string;
@@ -53,12 +61,16 @@ const statusLabels: Record<string, string> = {
   ingesting: "A guardar PDF",
   no_pdf: "Sem PDF",
   processed: "Processado",
+  partially_processed: "Parcialmente processado",
+  ignored_no_payment_proof: "Sem comprovativo financeiro",
+  inconclusive: "Documento inconclusivo",
+  ignored_non_financial: "Ignorado — não financeiro",
 };
 
 function statusClass(status: string) {
   if (["active", "approved", "aprovado", "confirmado", "processed"].includes(status)) return "text-emerald-700 bg-emerald-50";
   if (["rejected", "failed", "quota_exceeded"].includes(status)) return "text-red-700 bg-red-50";
-  if (["duplicate", "review_required", "paused"].includes(status)) return "text-amber-700 bg-amber-50";
+  if (["duplicate", "review_required", "paused", "inconclusive", "partially_processed"].includes(status)) return "text-amber-700 bg-amber-50";
   return "text-slate-700 bg-slate-100";
 }
 
@@ -73,10 +85,10 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
   const loadHistory = useCallback(async () => {
     const [logResult, attachmentResult] = await Promise.all([
       supabase.from("inbound_email_logs")
-        .select("id,email_id,sender_email,email_subject,processing_status,pdf_found_count,approved_count,rejected_count,duplicate_count,quota_exceeded_count,review_required_count,failed_count,received_at")
+        .select("id,company_id,email_id,sender_email,email_subject,processing_status,total_attachments_pdf,valid_proofs_count,rejected_proofs_count,duplicate_proofs_count,ignored_non_financial_count,inconclusive_count,pdf_found_count,approved_count,rejected_count,duplicate_count,quota_exceeded_count,review_required_count,failed_count,received_at")
         .eq("company_id", companyId).order("received_at", { ascending: false }).limit(30),
       supabase.from("inbound_email_attachments")
-        .select("id,email_id,file_name,processing_status,file_path,last_error,receipt_id,created_at")
+        .select("id,company_id,email_id,file_name,processing_status,file_path,last_error,receipt_id,created_at")
         .eq("company_id", companyId).order("created_at", { ascending: false }).limit(100),
     ]);
     if (logResult.error) throw logResult.error;
@@ -176,9 +188,10 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
   const attachmentsByEmail = useMemo(() => {
     const map = new Map<string, Attachment[]>();
     for (const attachment of attachments) {
-      const current = map.get(attachment.email_id) ?? [];
+      const key = attachment.company_id + ":" + attachment.email_id;
+      const current = map.get(key) ?? [];
       current.push(attachment);
-      map.set(attachment.email_id, current);
+      map.set(key, current);
     }
     return map;
   }, [attachments]);
@@ -248,14 +261,16 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
                     </span>
                   </div>
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span>{log.pdf_found_count} PDF(s)</span>
-                    <span>{log.approved_count} aprovado(s)</span>
-                    <span>{log.rejected_count} rejeitado(s)</span>
-                    <span>{log.duplicate_count} duplicado(s)</span>
+                    <span>{log.total_attachments_pdf} PDF(s)</span>
+                    <span>{log.valid_proofs_count} comprovativo(s) aprovado(s)</span>
+                    <span>{log.rejected_proofs_count} rejeitado(s)</span>
+                    <span>{log.duplicate_proofs_count} duplicado(s)</span>
+                    <span>{log.ignored_non_financial_count} não financeiro(s)</span>
+                    <span>{log.inconclusive_count} inconclusivo(s)</span>
                     <span>{log.quota_exceeded_count} acima do limite</span>
                     <span>{log.failed_count} falha(s)</span>
                   </div>
-                  {(attachmentsByEmail.get(log.email_id) ?? []).map((attachment) => (
+                  {(attachmentsByEmail.get(log.company_id + ":" + log.email_id) ?? []).map((attachment) => (
                     <div key={attachment.id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
                       <div className="flex min-w-0 items-center gap-2">
                         <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
