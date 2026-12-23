@@ -286,7 +286,17 @@ function BalcaoBar() {
   );
 }
 
-type PortalNotification = { id: string; title: string; message: string; notification_type: string; created_at: string; action_label?: string | null; action_url?: string | null };
+type PortalNotification = {
+  id: string;
+  title: string;
+  message: string;
+  notification_type: string;
+  created_at: string;
+  action_label?: string | null;
+  action_url?: string | null;
+  receipt_id?: string | null;
+  source: "system" | "receipt";
+};
 function usePortalNotifications() {
   const [items, setItems] = useState<PortalNotification[]>([]);
   const [readIds, setReadIds] = useState<string[]>([]);
@@ -295,18 +305,51 @@ function usePortalNotifications() {
       const { data: auth, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!auth.user) return;
-      const [{ data, error }, { data: reads, error: readsError }] = await Promise.all([
-        supabase.from("system_notifications").select("id,title,message,notification_type,created_at,action_label,action_url").order("created_at", { ascending: false }).limit(30),
-        supabase.from("notification_reads").select("notification_id").eq("user_id", auth.user.id),
+
+      const [{ data: systemItems, error: systemError }, { data: reads, error: readsError }, { data: receiptItems, error: receiptError }] = await Promise.all([
+        supabase.from("system_notifications")
+          .select("id,title,message,notification_type,created_at,action_label,action_url")
+          .order("created_at", { ascending: false }).limit(30),
+        supabase.from("notification_reads")
+          .select("notification_id").eq("user_id", auth.user.id),
+        supabase.from("device_notifications")
+          .select("id,title,message,type,created_at,read_at,receipt_id")
+          .eq("user_id", auth.user.id)
+          .order("created_at", { ascending: false }).limit(30),
       ]);
-      if (error) throw error;
+      if (systemError) throw systemError;
       if (readsError) throw readsError;
-      setItems((data ?? []) as PortalNotification[]);
-      setReadIds((reads ?? []).map((r: any) => r.notification_id));
+      if (receiptError) throw receiptError;
+
+      const system = (systemItems ?? []).map((item: any) => ({
+        ...item,
+        source: "system" as const,
+        receipt_id: null,
+      }));
+      const receipts = (receiptItems ?? []).map((item: any) => ({
+        id: item.id,
+        title: item.title,
+        message: item.message,
+        notification_type: item.type,
+        created_at: item.created_at,
+        action_label: "Ver comprovativo",
+        action_url: item.receipt_id ? `/app/receipts?receipt=${item.receipt_id}` : null,
+        receipt_id: item.receipt_id,
+        source: "receipt" as const,
+      }));
+
+      setItems([...system, ...receipts]
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        .slice(0, 40));
+      setReadIds([
+        ...(reads ?? []).map((row: any) => row.notification_id),
+        ...(receiptItems ?? []).filter((row: any) => row.read_at).map((row: any) => row.id),
+      ]);
     } catch (err) {
       console.error("[Kuvika Realtime] Falha ao carregar notificações:", err);
     }
   };
+
   useEffect(() => {
     let active = true;
     let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -316,12 +359,18 @@ function usePortalNotifications() {
         await load();
         if (!active) return;
 
-        // Cada hook recebe um tópico exclusivo. O Banner e o botão de notificações
-        // montam este hook separadamente e nunca devem reutilizar o mesmo canal.
         const topic = `portal-notifications-${crypto.randomUUID()}`;
         channel = supabase.channel(topic);
         channel
           .on("postgres_changes", { event: "*", schema: "public", table: "system_notifications" }, () => {
+            if (active) void load();
+          })
+          .on("postgres_changes", {
+            event: "*",
+            schema: "public",
+            table: "device_notifications",
+            filter: "user_id=eq." + (await supabase.auth.getUser()).data.user?.id,
+          }, () => {
             if (active) void load();
           })
           .subscribe((status, err) => {
@@ -344,12 +393,27 @@ function usePortalNotifications() {
       }
     };
   }, []);
+
   const markRead = async (id: string) => {
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) return;
-    const { error } = await supabase.from("notification_reads").upsert({ notification_id: id, user_id: auth.user.id, read_at: new Date().toISOString() }, { onConflict: "notification_id,user_id" });
-    if (!error) setReadIds((current) => current.includes(id) ? current : [...current, id]);
+    const item = items.find((entry) => entry.id === id);
+    if (item?.source === "receipt") {
+      const { error } = await supabase.from("device_notifications")
+        .update({ read_at: new Date().toISOString() })
+        .eq("id", id).eq("user_id", auth.user.id);
+      if (error) return;
+    } else {
+      const { error } = await supabase.from("notification_reads").upsert({
+        notification_id: id,
+        user_id: auth.user.id,
+        read_at: new Date().toISOString(),
+      }, { onConflict: "notification_id,user_id" });
+      if (error) return;
+    }
+    setReadIds((current) => current.includes(id) ? current : [...current, id]);
   };
+
   return { items, readIds, markRead };
 }
 function SupportButton({ portal, user, companyId }: { portal: PortalRole; user: User; companyId: string | null }) {
