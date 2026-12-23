@@ -44,6 +44,7 @@ create table if not exists private.email_validation_events (
     unique (company_id, email_id, attachment_id)
 );
 
+alter table private.email_validation_events enable row level security;
 revoke all on private.email_validation_events from public, anon, authenticated;
 grant all on private.email_validation_events to service_role;
 
@@ -243,6 +244,7 @@ create index if not exists email_receipt_jobs_ready_idx
   on private.email_receipt_processing_jobs(available_at, created_at)
   where status in ('queued','processing');
 
+alter table private.email_receipt_processing_jobs enable row level security;
 revoke all on private.email_receipt_processing_jobs from public, anon, authenticated;
 grant all on private.email_receipt_processing_jobs to service_role;
 
@@ -763,6 +765,20 @@ begin
       and email_id=v_receipt.email_message_id
       and attachment_id=v_receipt.email_attachment_id;
 
+    update public.inbound_email_attachments
+    set processing_status=case
+          when v_new_status='confirmado' then 'approved'
+          when v_new_status in ('fraude','rejeitado') then 'rejected'
+          when v_new_status='duplicate' then 'duplicate'
+          when v_new_status='quota_exceeded' then 'quota_exceeded'
+          when v_new_status='em_analise' or v_new_status='suspeito' then 'review_required'
+          else 'review_required'
+        end,
+        receipt_id=v_receipt.id,last_error=null,updated_at=now()
+    where company_id=p_company_id
+      and email_id=v_receipt.email_message_id
+      and attachment_id=v_receipt.email_attachment_id;
+
     v_released := v_released+1;
   end loop;
 
@@ -910,6 +926,7 @@ $function$;
 -- The device_notifications table already has per-user SELECT RLS. service_role bypasses RLS.
 grant select on public.device_notifications to authenticated;
 grant all on public.device_notifications to service_role;
+grant all on public.receipts, public.subscriptions, public.audit_logs to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 9. Keep accountant Storage access aligned with validated receipt visibility.
