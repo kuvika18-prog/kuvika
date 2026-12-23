@@ -531,16 +531,25 @@ begin
       end if;
 
       if v_sub.status='trial' or v_plan.code='empresa_free_trial' then
-        v_cap := coalesce(v_sub.trial_receipt_limit,v_sub.credits_limit,v_plan.max_email_receipts,v_plan.max_receipts);
+        if v_sub.credits_expires_at is not null and now()>v_sub.credits_expires_at then
+          v_quota_exceeded := true;
+          v_quota_reason := 'FREE_TRIAL_EXPIRED';
+        end if;
+        v_cap := coalesce(v_sub.credits_limit,v_plan.max_email_receipts,20);
       else
         v_cap := coalesce(v_plan.max_email_receipts,v_plan.max_receipts);
       end if;
       v_used := v_sub.email_receipt_usage;
 
-      if v_cap is not null and v_used >= v_cap then
+      if not v_quota_exceeded and v_cap is not null and v_used >= v_cap then
         v_quota_exceeded := true;
-        v_quota_reason := 'EMAIL_MONTHLY_LIMIT_REACHED';
-      else
+        v_quota_reason := case
+          when v_sub.status='trial' or v_plan.code='empresa_free_trial' then 'FREE_EMAIL_CREDITS_EXHAUSTED'
+          else 'EMAIL_MONTHLY_LIMIT_REACHED'
+        end;
+      end if;
+
+      if not v_quota_exceeded then
         update public.subscriptions
         set email_receipt_usage=email_receipt_usage+1,updated_at=now()
         where id=v_sub.id;
@@ -708,7 +717,8 @@ begin
   for update;
 
   if v_sub.id is null or v_sub.status not in ('trial','active')
-     or (v_sub.expires_at is not null and now()>v_sub.expires_at) then
+     or (v_sub.expires_at is not null and now()>v_sub.expires_at)
+     or (v_sub.status='trial' and v_sub.credits_expires_at is not null and now()>v_sub.credits_expires_at) then
     return 0;
   end if;
 
@@ -723,7 +733,7 @@ begin
   end if;
 
   if v_sub.status='trial' or v_plan.code='empresa_free_trial' then
-    v_cap := coalesce(v_sub.trial_receipt_limit,v_sub.credits_limit,v_plan.max_email_receipts,v_plan.max_receipts);
+    v_cap := coalesce(v_sub.credits_limit,v_plan.max_email_receipts,20);
   else
     v_cap := coalesce(v_plan.max_email_receipts,v_plan.max_receipts);
   end if;
