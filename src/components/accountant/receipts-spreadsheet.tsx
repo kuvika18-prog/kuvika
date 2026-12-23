@@ -118,7 +118,7 @@ export function ReceiptsSpreadsheet({
         id: receipt.id,
         date: new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", dateStyle: "short" }).format(at),
         time: new Intl.DateTimeFormat("pt-AO", { timeZone: "Africa/Luanda", hour: "2-digit", minute: "2-digit" }).format(at),
-        customer: receipt.receipt_payer_name || receipt.originator_name || receipt.whatsapp_sender_name || "Não identificado",
+        customer: receipt.receipt_payer_name || receipt.originator_name || (receipt.source === "email" ? receipt.sender_email : receipt.whatsapp_sender_name) || "Não identificado",
         bank: (receipt.source_bank_code || "Origem não identificada") + " → " + (receipt.destination_bank_code || receipt.bank_code || "Destino não identificado"),
         category: category ? category.name + " / PGC " + category.pgc_root_code : "Sem categoria atribuída",
         amount, retention, net: Math.round((amount - retention) * 100) / 100, status,
