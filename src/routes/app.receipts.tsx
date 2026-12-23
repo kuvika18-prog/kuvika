@@ -16,12 +16,16 @@ import { useCurrentCompany } from "@/hooks/use-session";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/app/receipts")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    receipt: typeof search.receipt === "string" ? search.receipt : undefined,
+  }),
   head: () => ({ meta: [{ title: "Comprovativos — Kuvika" }] }),
   component: ReceiptsPage,
 });
 
 function ReceiptsPage() {
   const receipts = useReceipts();
+  const { receipt: receiptFromNotification } = Route.useSearch();
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("todos");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -32,6 +36,10 @@ function ReceiptsPage() {
     return matchesStatus && matchesSearch;
   }), [receipts.data, search, status]);
   const selected = receipts.data?.find((r) => r.id === openId) ?? null;
+
+  useEffect(() => {
+    if (receiptFromNotification) setOpenId(receiptFromNotification);
+  }, [receiptFromNotification]);
 
   return (
     <>
@@ -52,6 +60,8 @@ function ReceiptsPage() {
               <SelectItem value="suspeito">Suspeitos</SelectItem>
               <SelectItem value="pendente">Pendentes</SelectItem>
               <SelectItem value="rejeitado">Rejeitados</SelectItem>
+              <SelectItem value="duplicate">Duplicados</SelectItem>
+              <SelectItem value="quota_exceeded">A aguardar quota</SelectItem>
             </SelectContent>
           </Select>
         </div>
