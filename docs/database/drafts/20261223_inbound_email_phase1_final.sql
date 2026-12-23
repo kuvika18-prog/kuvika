@@ -915,6 +915,7 @@ begin
     v_title := 'Comprovativo duplicado';
     v_message := 'Alerta: comprovativo via '||
       case new.source when 'email' then 'E-mail' when 'whatsapp' then 'WhatsApp' else 'Upload manual' end||
+      ' enviado por '||coalesce(nullif(btrim(new.sender_email),''),nullif(btrim(new.customer_name),''),'remetente não identificado')||
       ' identificado como duplicado. Referência: '||
       coalesce(nullif(btrim(new.reference),''),'não identificada')||'. Requer revisão.';
     v_sound := 'alert';
@@ -922,7 +923,8 @@ begin
     v_title := 'Comprovativo rejeitado';
     v_message := 'Alerta: comprovativo via '||
       case new.source when 'email' then 'E-mail' when 'whatsapp' then 'WhatsApp' else 'Upload manual' end||
-      ' rejeitado ou suspeito. '||
+      ' enviado por '||coalesce(nullif(btrim(new.sender_email),''),nullif(btrim(new.customer_name),''),'remetente não identificado')||
+      ' foi rejeitado ou suspeito. '||
       coalesce(nullif(btrim(new.rejection_reason),''),'Consulte os detalhes da auditoria.');
     v_sound := 'alert';
   end if;
