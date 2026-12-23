@@ -661,6 +661,121 @@ grant execute on function public.persist_email_receipt(
 ) to service_role;
 
 -- ---------------------------------------------------------------------------
+-- 6b. Release previously quota-blocked PDFs after a plan upgrade.
+--     The original forensic result is preserved; no PDF is re-downloaded.
+-- ---------------------------------------------------------------------------
+create or replace function public.release_quota_exceeded_email_receipts(
+  p_company_id uuid,
+  p_limit integer default 100
+) returns integer
+language plpgsql
+security invoker
+set search_path = ''
+as $function$
+declare
+  v_sub public.subscriptions%rowtype;
+  v_plan public.planos%rowtype;
+  v_receipt record;
+  v_cap integer;
+  v_used integer;
+  v_forensic_status text;
+  v_new_status text;
+  v_released integer := 0;
+begin
+  if p_company_id is null or p_limit < 1 or p_limit > 500 then
+    raise exception 'INVALID_EMAIL_QUOTA_RELEASE_REQUEST';
+  end if;
+
+  select s.* into v_sub
+  from public.subscriptions s
+  where s.subject_type='company' and s.company_id=p_company_id
+  for update;
+
+  if v_sub.id is null or v_sub.status not in ('trial','active')
+     or (v_sub.expires_at is not null and now()>v_sub.expires_at) then
+    return 0;
+  end if;
+
+  select p.* into v_plan from public.planos p where p.id=v_sub.plan_id;
+
+  if v_sub.email_usage_period_start + make_interval(days=>v_sub.billing_period_days) <= now() then
+    update public.subscriptions
+    set email_receipt_usage=0,email_usage_period_start=now(),updated_at=now()
+    where id=v_sub.id;
+    v_sub.email_receipt_usage := 0;
+    v_sub.email_usage_period_start := now();
+  end if;
+
+  if v_sub.status='trial' or v_plan.code='empresa_free_trial' then
+    v_cap := coalesce(v_sub.trial_receipt_limit,v_sub.credits_limit,v_plan.max_email_receipts,v_plan.max_receipts);
+  else
+    v_cap := coalesce(v_plan.max_email_receipts,v_plan.max_receipts);
+  end if;
+  v_used := v_sub.email_receipt_usage;
+
+  for v_receipt in
+    select r.id,r.email_message_id,r.email_attachment_id,r.metadata_analysis,r.certificado_auditoria
+    from public.receipts r
+    where r.company_id=p_company_id and r.source='email' and r.status='quota_exceeded'
+    order by r.received_at,r.id
+    for update skip locked
+    limit p_limit
+  loop
+    if v_cap is not null and v_used >= v_cap then
+      exit;
+    end if;
+
+    v_forensic_status := coalesce(v_receipt.metadata_analysis->>'forensic_status','rejeitado');
+    v_new_status := case
+      when v_forensic_status='aprovado' then 'confirmado'
+      when v_forensic_status='fraude' then 'fraude'
+      when v_forensic_status='rejeitado' then 'rejeitado'
+      when v_forensic_status='verificacao_bancaria' then 'em_analise'
+      else 'suspeito'
+    end;
+
+    update public.subscriptions
+    set email_receipt_usage=email_receipt_usage+1,updated_at=now()
+    where id=v_sub.id;
+    v_used := v_used+1;
+
+    update public.receipts
+    set status=v_new_status,
+        auto_approved=(v_new_status='confirmado'),
+        rejection_reason=case
+          when v_new_status='confirmado' then null
+          when v_new_status in ('fraude','rejeitado') then
+            coalesce(v_receipt.certificado_auditoria->'warnings'->>0,'Rejeitado pelo motor forense.')
+          else null
+        end,
+        metadata_analysis=jsonb_set(
+          coalesce(v_receipt.metadata_analysis,'{}'::jsonb),
+          '{automatic_decision,status}',to_jsonb(v_new_status),true
+        ),
+        updated_at=now()
+    where id=v_receipt.id;
+
+    update private.email_validation_events
+    set state='consumed',subscription_id=v_sub.id,
+        usage_period_start=v_sub.email_usage_period_start,
+        receipt_id=v_receipt.id,updated_at=now()
+    where company_id=p_company_id
+      and email_id=v_receipt.email_message_id
+      and attachment_id=v_receipt.email_attachment_id;
+
+    v_released := v_released+1;
+  end loop;
+
+  return v_released;
+end;
+$function$;
+
+revoke all on function public.release_quota_exceeded_email_receipts(uuid,integer)
+  from public,anon,authenticated;
+grant execute on function public.release_quota_exceeded_email_receipts(uuid,integer)
+  to service_role;
+
+-- ---------------------------------------------------------------------------
 -- 7. Ensure email receipts do not increment the WhatsApp/monthly usage counter.
 -- ---------------------------------------------------------------------------
 create or replace function private.kuvika_increment_receipt_usage()
