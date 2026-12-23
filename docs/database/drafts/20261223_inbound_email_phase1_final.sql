@@ -909,12 +909,6 @@ begin
     where cm.company_id=new.company_id
       and cm.link_status='ativo'
       and cm.role in ('owner','manager','operator')
-    union
-    select ac.accountant_user_id as user_id
-    from public.accountant_clients ac
-    where v_type='approved'
-      and ac.company_id=new.company_id
-      and ac.status='active'
   ) recipients
   where recipients.user_id is not null
   on conflict do nothing;
@@ -924,7 +918,16 @@ end;
 $function$;
 
 -- The device_notifications table already has per-user SELECT RLS. service_role bypasses RLS.
+drop policy if exists device_notifications_mark_read_own on public.device_notifications;
+create policy device_notifications_mark_read_own
+on public.device_notifications
+for update to authenticated
+using (user_id=(select auth.uid()))
+with check (user_id=(select auth.uid()));
+
+revoke insert,update,delete on public.device_notifications from anon,authenticated;
 grant select on public.device_notifications to authenticated;
+grant update(read_at) on public.device_notifications to authenticated;
 grant all on public.device_notifications to service_role;
 grant all on public.receipts, public.subscriptions, public.audit_logs to service_role;
 
