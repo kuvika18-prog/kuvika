@@ -135,7 +135,7 @@ async function updateAttachmentFailure(
     attachment_index: index,
     file_name: filename.slice(0, 255),
     content_type: "application/pdf",
-    file_path: filePath,
+    ...(filePath ? { file_path: filePath } : {}),
     processing_status: "failed",
     last_error: message.slice(0, 1000),
   }, { onConflict: "email_id,attachment_id" });
@@ -310,13 +310,6 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
       const storagePath = `${companyId}/email-inbox/${safeEmailId}/${String(index).padStart(2, "0")}_${timestamp}_${safeAttachmentId}.pdf`;
       storedPath = storagePath;
 
-      const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, bytes, {
-        contentType: "application/pdf",
-        upsert: true,
-        cacheControl: "3600",
-      });
-      if (uploadError) throw new Error(`Private Storage upload failed: ${uploadError.message}`);
-
       const { error: attachmentUpsertError } = await supabase.from("inbound_email_attachments").upsert({
         company_id: companyId,
         email_id: emailId,
@@ -325,11 +318,18 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
         file_name: filename,
         content_type: "application/pdf",
         file_path: storagePath,
-        processing_status: "queued",
+        processing_status: "ingesting",
         last_error: null,
         updated_at: new Date().toISOString(),
       }, { onConflict: "email_id,attachment_id" });
       if (attachmentUpsertError) throw new Error(`Could not persist attachment metadata: ${attachmentUpsertError.message}`);
+
+      const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, bytes, {
+        contentType: "application/pdf",
+        upsert: true,
+        cacheControl: "3600",
+      });
+      if (uploadError) throw new Error(`Private Storage upload failed: ${uploadError.message}`);
 
       const { data: jobId, error: enqueueError } = await supabase.rpc("enqueue_email_receipt_processing_job", {
         p_company_id: companyId,
