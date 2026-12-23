@@ -1,7 +1,7 @@
 -- Kuvika inbound email foundation — final reviewed draft
--- Generated against the live schema snapshot on 2026-12-23.
--- Apply only after staging tests and coordinated deployment of the Edge Function + Node worker.
--- This migration is additive; the WhatsApp queue/RPC contract is deliberately untouched.
+-- Audited against the live production schema on 2026-12-23.
+-- Direct-production rollout: apply transactionally, verify immediately, keep the email worker disabled.
+-- The existing WhatsApp queue/RPC contract and notification behaviour are preserved.
 
 begin;
 
@@ -13,10 +13,13 @@ alter table public.planos
 
 update public.planos
    set max_email_receipts = case
+     when code='empresa_free_trial' then 20
+     when code='empresa_basico' then 150
      when code='empresa_pro' then 1000
-     else max_receipts
-   end
- where max_email_receipts is null;
+     when code='empresa_premium' then null
+     when code in ('empresa_arranque','empresa_enterprise') then 0
+     else null
+   end;
 
 alter table public.planos
   add constraint planos_max_email_receipts_check
@@ -180,7 +183,32 @@ create index if not exists inbound_email_attachments_company_status_idx
   on public.inbound_email_attachments(company_id, processing_status, created_at desc);
 
 alter table public.inbound_email_attachments enable row level security;
+drop policy if exists inbound_email_attachments_select_authorized on public.inbound_email_attachments;
+create policy inbound_email_attachments_select_authorized
+  on public.inbound_email_attachments
+  for select to authenticated
+  using (
+    exists (
+      select 1 from public.companies c
+      where c.id=inbound_email_attachments.company_id
+        and c.owner_user_id=(select auth.uid())
+    )
+    or private.has_company_role(company_id,array['owner','manager','operator']::text[])
+    or (select private.is_super_admin())
+    or exists (
+      select 1
+      from public.receipts r
+      join public.accountant_clients ac on ac.company_id=r.company_id
+      where r.id=inbound_email_attachments.receipt_id
+        and r.company_id=inbound_email_attachments.company_id
+        and r.source='email'
+        and r.status in ('confirmado','aprovado','approved')
+        and ac.accountant_user_id=(select auth.uid())
+        and ac.status='active'
+    )
+  );
 revoke all on public.inbound_email_attachments from public, anon, authenticated;
+grant select on public.inbound_email_attachments to authenticated;
 grant all on public.inbound_email_attachments to service_role;
 
 -- ---------------------------------------------------------------------------
@@ -491,17 +519,21 @@ begin
 
   -- Serialize identical hashes and bank/reference pairs to close concurrent races.
   if v_sha is not null then
-    perform pg_advisory_xact_lock(hashtextextended('kuvika-email-sha:'||v_sha,0));
+    perform pg_advisory_xact_lock(hashtextextended('kuvika-email-sha:'||p_company_id::text||':'||v_sha,0));
   end if;
   if v_reference is not null then
-    perform pg_advisory_xact_lock(hashtextextended('kuvika-email-ref:'||v_bank||':'||upper(v_reference),0));
+    perform pg_advisory_xact_lock(hashtextextended('kuvika-email-ref:'||p_company_id::text||':'||v_bank||':'||upper(v_reference),0));
   end if;
 
+  -- Duplicate detection is tenant-scoped.
   select exists(
     select 1 from public.receipts r
-    where (v_sha is not null and r.file_sha256=v_sha)
-       or (v_reference is not null and r.bank_code=v_bank
-           and upper(btrim(r.reference))=upper(v_reference))
+    where r.company_id=p_company_id
+      and (
+        (v_sha is not null and r.file_sha256=v_sha)
+        or (v_reference is not null and r.bank_code=v_bank
+            and upper(btrim(r.reference))=upper(v_reference))
+      )
   ) into v_duplicate;
 
   select cei.default_email_category_id into v_category_id
@@ -886,67 +918,81 @@ language plpgsql
 security definer
 set search_path = ''
 as $function$
-declare
-  v_type text;
-  v_title text;
-  v_message text;
-  v_sound text;
+declare v_type text; v_title text; v_message text; v_sound text;
 begin
-  if tg_op='UPDATE' and old.status is not distinct from new.status then
+  if tg_op='UPDATE' and old.status is not distinct from new.status then return new; end if;
+  if new.source='email' then
+    v_type := case
+      when new.status in ('confirmado','aprovado','approved') then 'approved'
+      when new.status='duplicate' then 'duplicate'
+      when new.status in ('quota_exceeded','rejeitado','rejected','fraude','suspeito') then 'rejected'
+      else null end;
+    if v_type is null then return new; end if;
+    if new.status in ('confirmado','aprovado','approved') then
+      v_title := 'Comprovativo recebido por e-mail aprovado';
+      v_message := 'O comprovativo de '||to_char(coalesce(new.amount,0),'FM999G999G999G990D00')||
+        ' Kz ('||coalesce(new.bank_code,'banco não identificado')||
+        ') foi validado. Consulte os detalhes no painel Kuvika.';
+      v_sound := 'cash_register';
+    elsif new.status='duplicate' then
+      v_title := 'Comprovativo recebido por e-mail duplicado';
+      v_message := 'Foi detectado um comprovativo duplicado. Referência: '||
+        coalesce(nullif(btrim(new.reference),''),'não identificada')||'. Consulte o painel Kuvika.';
+      v_sound := 'alert';
+    elsif new.status='quota_exceeded' then
+      v_title := 'Limite de comprovativos por e-mail atingido';
+      v_message := 'O PDF foi preservado, mas aguarda disponibilidade de quota ou subscrição activa.';
+      v_sound := 'alert';
+    else
+      v_title := 'Comprovativo recebido por e-mail rejeitado ou suspeito';
+      v_message := coalesce(nullif(btrim(new.rejection_reason),''),
+        'Consulte os detalhes da auditoria no painel Kuvika.');
+      v_sound := 'alert';
+    end if;
+    insert into public.device_notifications(company_id,user_id,receipt_id,type,title,message,amount,currency_code,sound)
+    select new.company_id,recipients.user_id,new.id,v_type,v_title,v_message,new.amount,
+      coalesce(new.currency_code,'AOA'),v_sound
+    from (
+      select c.owner_user_id as user_id from public.companies c where c.id=new.company_id
+      union
+      select cm.user_id from public.company_members cm
+      where cm.company_id=new.company_id and cm.link_status='ativo'
+        and cm.role in ('owner','manager','operator')
+    ) recipients
+    where recipients.user_id is not null
+    on conflict (receipt_id,user_id,type) do nothing;
     return new;
   end if;
 
+  -- Existing WhatsApp/manual notification behaviour.
   v_type := case
     when new.status in ('confirmado','aprovado','approved') then 'approved'
-    when new.status in ('rejeitado','rejected','fraude','suspeito') then 'rejected'
-    when new.status='duplicate' then 'duplicate'
-    else null
-  end;
-
+    when new.status in ('rejeitado','rejected') then 'rejected'
+    else null end;
   if v_type is null then return new; end if;
-
   if v_type='approved' then
     v_title := 'Comprovativo aprovado';
-    v_message := 'Comprovativo via '||case new.source when 'email' then 'E-mail' when 'whatsapp' then 'WhatsApp' else 'Upload manual' end||
-      ': '||to_char(coalesce(new.amount,0),'FM999G999G999G990D00')||' Kz ('||
-      coalesce(new.bank_code,'banco não identificado')||') validado com sucesso.';
+    v_message := 'Pagamento de '||to_char(coalesce(new.amount,0),'FM999G999G999G990D00')||
+      ' Kz validado. Referência: '||coalesce(nullif(btrim(new.reference),''),'não identificada')||'.';
     v_sound := 'cash_register';
-  elsif v_type='duplicate' then
-    v_title := 'Comprovativo duplicado';
-    v_message := 'Alerta: comprovativo via '||
-      case new.source when 'email' then 'E-mail' when 'whatsapp' then 'WhatsApp' else 'Upload manual' end||
-      ' enviado por '||coalesce(nullif(btrim(new.sender_email),''),nullif(btrim(new.customer_name),''),'remetente não identificado')||
-      ' identificado como duplicado. Referência: '||
-      coalesce(nullif(btrim(new.reference),''),'não identificada')||'. Requer revisão.';
-    v_sound := 'alert';
   else
-    v_title := 'Comprovativo rejeitado';
-    v_message := 'Alerta: comprovativo via '||
-      case new.source when 'email' then 'E-mail' when 'whatsapp' then 'WhatsApp' else 'Upload manual' end||
-      ' enviado por '||coalesce(nullif(btrim(new.sender_email),''),nullif(btrim(new.customer_name),''),'remetente não identificado')||
-      ' foi rejeitado ou suspeito. '||
-      coalesce(nullif(btrim(new.rejection_reason),''),'Consulte os detalhes da auditoria.');
+    v_title := 'Comprovativo recusado';
+    v_message := 'Comprovativo recusado: '||
+      coalesce(nullif(btrim(new.rejection_reason),''),'verifique os dados e envie novamente.');
     v_sound := 'alert';
   end if;
-
-  insert into public.device_notifications(
-    company_id,user_id,receipt_id,type,title,message,amount,currency_code,sound
-  )
-  select new.company_id,recipients.user_id,new.id,v_type,v_title,v_message,
-    new.amount,coalesce(new.currency_code,'AOA'),v_sound
+  insert into public.device_notifications(company_id,user_id,receipt_id,type,title,message,amount,currency_code,sound)
+  select new.company_id,recipients.user_id,new.id,v_type,v_title,v_message,new.amount,
+    coalesce(new.currency_code,'AOA'),v_sound
   from (
-    select c.owner_user_id as user_id
-    from public.companies c where c.id=new.company_id
+    select c.owner_user_id as user_id from public.companies c where c.id=new.company_id
     union
-    select cm.user_id
-    from public.company_members cm
-    where cm.company_id=new.company_id
-      and cm.link_status='ativo'
+    select cm.user_id from public.company_members cm
+    where cm.company_id=new.company_id and cm.link_status='ativo'
       and cm.role in ('owner','manager','operator')
   ) recipients
   where recipients.user_id is not null
-  on conflict do nothing;
-
+  on conflict (receipt_id,user_id,type) do nothing;
   return new;
 end;
 $function$;
