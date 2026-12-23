@@ -10,8 +10,8 @@ const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_PDF_ATTACHMENTS = 20;
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !RESEND_API_KEY || !RESEND_WEBHOOK_SECRET) {
-  throw new Error("Missing required inbound webhook environment variables.");
+if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !RESEND_API_KEY) {
+  throw new Error("Missing required inbound webhook environment variables: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY or RESEND_API_KEY.");
 }
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
@@ -144,6 +144,9 @@ async function updateAttachmentFailure(
 }
 
 async function handleReceivedEmail(request: Request): Promise<Response> {
+  if (!RESEND_WEBHOOK_SECRET) {
+    return new Response("Webhook signing secret is not configured", { status: 503 });
+  }
   const rawBody = await request.text();
   const verified = await verifyResendSignature(request, rawBody);
   if (!verified) return new Response("Invalid webhook signature", { status: 401 });
