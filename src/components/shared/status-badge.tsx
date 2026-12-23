@@ -52,6 +52,8 @@ export const RECEIPT_STATUS: Record<ReceiptStatus | "aprovado", { label: string;
   fraude: { label: "Fraude Detetada", tone: "danger", icon: ShieldAlert },
   pendente: { label: "Pendente", tone: "neutral", icon: Clock },
   rejeitado: { label: "Rejeitado", tone: "danger", icon: X },
+  duplicate: { label: "Duplicado", tone: "warning", icon: AlertTriangle },
+  quota_exceeded: { label: "A aguardar quota", tone: "neutral", icon: Clock },
 };
 
 export function ReceiptStatusBadge({ status }: { status: ReceiptStatus }) {
