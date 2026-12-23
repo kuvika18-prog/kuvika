@@ -5,7 +5,7 @@ Do not set EMAIL_RECEIPT_WORKER_ENABLED=true and do not release the global inbou
 ## Preconditions
 - Confirm the production worker remains disabled.
 - Confirm the global activation gate remains false.
-- Use a dedicated test company, authorized recipient address, fictitious names, IBAN/phone numbers and amounts.
+- Use a dedicated test company and authorized recipient address. Use only fictitious names, test IBAN/phone values and amounts. Do not use a real customer PDF or send a real payment. Keep the test transaction date within 48 hours for the approved case.
 - Record baseline receipts count, email quota usage, WhatsApp quota usage, in-app notifications and private Storage objects.
 - Use a fresh unique email/message id for each test. Never test with real customer documents.
 
@@ -22,11 +22,11 @@ Send a PDF containing clear commercial markers (Fatura Proforma, Proforma, Orça
 Expected: no receipts row; no quota change; no financial notification; attachment status ignored_non_financial; email log ignored_non_financial_count=1 and total_attachments_pdf=1.
 
 ## Test 4 — corrupt, password-protected or image-only PDF
-Run separate variants for a corrupt/password-protected PDF and a raster-only PDF with no extractable text.
+Run separate variants for a corrupt/password-protected PDF and a raster-only PDF with no extractable text. The raster-only fixture must contain the visible test text on the page as an image, with no selectable text layer.
 Expected: no receipts row; no quota change; no financial notification; attachment status inconclusive; email log inconclusive_count=1 and total_attachments_pdf=1. WhatsApp receives a neutral request for an original readable PDF.
 
 ## Test 5 — mixed email
-Send one email containing one authentic synthetic payment proof and one proforma invoice.
+Send one email containing the known-good test fixture from Test 1 and the proforma PDF from Test 3 as separate attachments.
 Expected: only the payment proof creates a receipts row, consumes one email quota and generates one approved notification; the proforma is ignored; total_attachments_pdf=2, valid_proofs_count=1, ignored_non_financial_count=1 and consolidated status partially_processed.
 
 ## Isolation and regression checks
