@@ -356,6 +356,8 @@ function usePortalNotifications() {
 
     const initializeRealtime = async () => {
       try {
+        const { data: auth } = await supabase.auth.getUser();
+        if (!auth.user) return;
         await load();
         if (!active) return;
 
@@ -369,7 +371,7 @@ function usePortalNotifications() {
             event: "*",
             schema: "public",
             table: "device_notifications",
-            filter: "user_id=eq." + (await supabase.auth.getUser()).data.user?.id,
+            filter: `user_id=eq.${auth.user.id}`,
           }, () => {
             if (active) void load();
           })
@@ -508,7 +510,25 @@ function SupportButton({ portal, user, companyId }: { portal: PortalRole; user: 
 
 function NotificationsButton() {
   const { items, readIds, markRead } = usePortalNotifications();
+  const navigate = useNavigate();
   const unread = items.filter((item) => !readIds.includes(item.id));
+
+  const openNotification = async (item: PortalNotification) => {
+    await markRead(item.id);
+    if (item.receipt_id) {
+      void navigate({ to: "/app/receipts", search: { receipt: item.receipt_id } });
+      return;
+    }
+    if (item.action_url) window.location.assign(item.action_url);
+  };
+
+  const notificationDot = (type: string) => {
+    if (type === "approved") return "bg-emerald-600";
+    if (type === "duplicate") return "bg-amber-500";
+    if (type === "rejected") return "bg-red-600";
+    return "bg-slate-400";
+  };
+
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -520,9 +540,13 @@ function NotificationsButton() {
       <PopoverContent align="end" className="w-80 p-4">
         <div className="flex items-center justify-between"><p className="text-sm font-semibold">Notificações</p><span className="text-xs text-muted-foreground">{unread.length} por ler</span></div>
         <div className="mt-3 max-h-80 space-y-2 overflow-y-auto">
-          {items.map((item) => <button key={item.id} onClick={() => void markRead(item.id)} className="w-full rounded-lg border p-3 text-left hover:bg-muted/50">
-            <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium">{item.title}</span>{!readIds.includes(item.id) && <span className="size-2 rounded-full bg-emerald-600" />}</div>
+          {items.map((item) => <button key={item.id} onClick={() => void openNotification(item)} className="w-full rounded-lg border p-3 text-left hover:bg-muted/50">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">{item.title}</span>
+              {!readIds.includes(item.id) && <span className={`size-2 shrink-0 rounded-full ${notificationDot(item.notification_type)}`} />}
+            </div>
             <p className="mt-1 line-clamp-3 text-xs text-muted-foreground">{item.message}</p>
+            {item.receipt_id && <p className="mt-2 text-xs font-medium text-primary">Abrir comprovativo</p>}
             <p className="mt-2 text-[10px] text-muted-foreground">{new Date(item.created_at).toLocaleString("pt-AO")}</p>
           </button>)}
           {!items.length && <p className="py-4 text-sm text-muted-foreground">Ainda não existem notificações.</p>}
