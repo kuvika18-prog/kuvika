@@ -140,7 +140,7 @@ async function updateAttachmentFailure(
     processing_status: "failed",
     last_error: message.slice(0, 1000),
   }, { onConflict: "email_id,attachment_id" });
-  if (updateError) console.error("[inbound-email] Could not persist attachment failure", updateError);
+  if (updateError) throw new Error(`Could not persist attachment failure: ${updateError.message}`);
 }
 
 async function handleReceivedEmail(request: Request): Promise<Response> {
