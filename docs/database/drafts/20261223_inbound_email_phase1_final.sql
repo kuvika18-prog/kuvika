@@ -162,7 +162,7 @@ create table if not exists public.inbound_email_attachments (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint inbound_email_attachments_status_check
-    check (processing_status in ('queued','processing','approved','rejected','duplicate','quota_exceeded','review_required','failed')),
+    check (processing_status in ('ingesting','queued','processing','approved','rejected','duplicate','quota_exceeded','review_required','failed')),
   constraint inbound_email_attachments_index_check check (attachment_index > 0),
   constraint inbound_email_attachments_attempts_check check (attempts >= 0),
   constraint inbound_email_attachments_email_attachment_key unique(email_id, attachment_id)
@@ -286,7 +286,15 @@ begin
     left(p_email_subject,998),left(coalesce(p_file_name,'comprovativo.pdf'),255),
     coalesce(p_received_at,now()),p_storage_path
   )
-  on conflict(company_id,email_id,attachment_id) do nothing
+  on conflict(company_id,email_id,attachment_id) do update
+    set status=case when private.email_receipt_processing_jobs.status='dead' then 'queued'
+                    else private.email_receipt_processing_jobs.status end,
+        attempts=case when private.email_receipt_processing_jobs.status='dead' then 0
+                      else private.email_receipt_processing_jobs.attempts end,
+        available_at=case when private.email_receipt_processing_jobs.status='dead' then now()
+                          else private.email_receipt_processing_jobs.available_at end,
+        last_error=case when private.email_receipt_processing_jobs.status='dead' then null
+                        else private.email_receipt_processing_jobs.last_error end
   returning id into v_job_id;
 
   if v_job_id is null then
@@ -294,6 +302,10 @@ begin
     from private.email_receipt_processing_jobs
     where company_id=p_company_id and email_id=p_email_id and attachment_id=p_attachment_id;
   end if;
+
+  update public.inbound_email_attachments
+  set file_path=p_storage_path,processing_status='queued',last_error=null,updated_at=now()
+  where company_id=p_company_id and email_id=p_email_id and attachment_id=p_attachment_id;
 
   return v_job_id;
 end;
@@ -858,7 +870,7 @@ begin
     count(*) filter(where processing_status='duplicate')::integer,
     count(*) filter(where processing_status='quota_exceeded')::integer,
     count(*) filter(where processing_status='failed')::integer,
-    count(*) filter(where processing_status in ('queued','processing','review_required'))::integer
+    count(*) filter(where processing_status in ('ingesting','queued','processing','review_required'))::integer
   into v_pdf,v_approved,v_rejected,v_duplicate,v_quota,v_failed,v_open
   from public.inbound_email_attachments
   where email_id=v_email_id;
@@ -879,7 +891,7 @@ begin
       updated_at=now()
   where email_id=v_email_id;
 
-  return coalesce(new,old);
+  return new;
 end;
 $function$;
 
