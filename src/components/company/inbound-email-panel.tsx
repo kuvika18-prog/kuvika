@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Clipboard, FileText, Mail, Pause, Play, RefreshCw } from "lucide-react";
+import { Clipboard, FileText, Mail, Pause, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
@@ -230,8 +230,8 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
                 <Pause className="mr-2 size-4" aria-hidden /> Pausar recepção
               </Button>
             ) : (
-              <Button size="sm" onClick={() => void changeStatus(true)} disabled={saving || loading}>
-                <Play className="mr-2 size-4" aria-hidden /> Activar recepção
+              <Button size="sm" disabled>
+                <Play className="mr-2 size-4" aria-hidden /> Ativação bloqueada durante os testes
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => void load()} disabled={loading || saving}>
@@ -239,7 +239,25 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
             </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            A activação global permanece bloqueada até concluirmos os testes controlados. O endereço pode ser preparado e a recepção pode ser pausada; nenhum cliente consegue contornar esta protecção pela interface.
+            A recepção está pausada durante a validação técnica. O endereço já está reservado para esta empresa; a activação só será disponibilizada depois dos testes controlados e da confirmação de elegibilidade do plano.
+          </p>
+        </div>
+
+        <div className="rounded-xl border p-4">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="size-5 text-primary" aria-hidden />
+            <h3 className="text-sm font-semibold">Como preparar o encaminhamento</h3>
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Configure o encaminhamento no serviço de e-mail da empresa, usando exclusivamente o endereço Kuvika acima. Não partilhe este endereço publicamente.
+          </p>
+          <ol className="mt-3 list-inside list-decimal space-y-2 text-sm">
+            <li><strong>Gmail / Google Workspace:</strong> abra Definições, escolha Ver todas as definições, entre em Encaminhamento e POP/IMAP, adicione o endereço Kuvika e siga a confirmação apresentada pelo Google.</li>
+            <li><strong>Outlook:</strong> abra Definições, Correio, Encaminhamento, introduza o endereço Kuvika e guarde. Em contas Microsoft 365 empresariais, o administrador pode ter de autorizar o encaminhamento externo.</li>
+            <li>Depois de concluir a configuração no fornecedor, aguarde a abertura da fase de testes para enviar a mensagem de teste. A recepção continua pausada nesta fase.</li>
+          </ol>
+          <p className="mt-3 text-xs text-muted-foreground">
+            O Kuvika não abre automaticamente links de confirmação recebidos por e-mail. Esta protecção evita que mensagens falsas executem acções em contas externas.
           </p>
         </div>
 
