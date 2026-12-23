@@ -11,7 +11,7 @@ The function never calls `resend.emails.send()` and never replies to the sender.
 
 ## Supabase function configuration
 
-Merge this block into the existing `supabase/config.toml` (do not replace other project configuration):
+A auditoria do repositório não encontrou actualmente `supabase/config.toml`. Antes do deploy, recupera/cria a configuração Supabase do projecto na cópia de trabalho e acrescenta este bloco; não substituas configurações existentes por um ficheiro parcial:
 
 ```toml
 [functions.resend-inbound-webhook]
