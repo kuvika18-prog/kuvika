@@ -17,6 +17,8 @@ export type SpreadsheetReceipt = {
   originator_name: string | null;
   receipt_payer_name: string | null;
   whatsapp_sender_name: string | null;
+  source?: string | null;
+  sender_email?: string | null;
 };
 
 export type SpreadsheetCategory = {
@@ -41,6 +43,7 @@ type Row = {
   status: string;
   companyId: string;
   categoryId: string | null;
+  source: string;
 };
 
 function safeName(value: string) {
@@ -67,7 +70,7 @@ function excelColumn(index: number) {
 }
 function makeXlsx(rows: Row[], headers: string[]) {
   const values = [headers, ...rows.map((row) => [
-    row.date, row.time, row.customer, row.bank, row.category, row.amount, row.retention, row.net, row.status,
+    row.date, row.time, row.customer, row.bank, row.category, row.amount, row.retention, row.net, row.status, row.source,
   ])];
   const sheetRows = values.map((row, rowIndex) => {
     const cells = row.map((value, columnIndex) => {
@@ -120,18 +123,21 @@ export function ReceiptsSpreadsheet({
         category: category ? category.name + " / PGC " + category.pgc_root_code : "Sem categoria atribuída",
         amount, retention, net: Math.round((amount - retention) * 100) / 100, status,
         companyId: receipt.company_id, categoryId: receipt.category_id ?? null,
+        source: receipt.source === "email" ? "E-mail" + (receipt.sender_email ? " · " + receipt.sender_email : "")
+          : receipt.source === "whatsapp" ? "WhatsApp" + (receipt.whatsapp_sender_name ? " · " + receipt.whatsapp_sender_name : "")
+            : "Origem não identificada",
       };
     });
   const totals = rows.reduce((sum, row) => ({
     gross: sum.gross + row.amount, retention: sum.retention + row.retention, net: sum.net + row.net,
   }), { gross: 0, retention: 0, net: 0 });
-  const headers = ["Data", "Hora", "Nome do Ordenante/Cliente", "Banco Identificado (Origem → Destino)", "Categoria / Conta PGC", "Valor Transferido (Kz)", "Descontos / Retenção (Kz)", "Valor Líquido (Kz)", "Status"];
+  const headers = ["Data", "Hora", "Nome do Ordenante/Cliente", "Banco Identificado (Origem → Destino)", "Categoria / Conta PGC", "Valor Transferido (Kz)", "Descontos / Retenção (Kz)", "Valor Líquido (Kz)", "Status", "Origem / Remetente"];
   const fmt = (value: number) => new Intl.NumberFormat("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 
   const exportCsv = async () => {
     if (!(await onAuthorizeExport())) return;
     const body = rows.map((row) => [
-      row.date, row.time, row.customer, row.bank, row.category, fmt(row.amount), fmt(row.retention), fmt(row.net), row.status,
+      row.date, row.time, row.customer, row.bank, row.category, fmt(row.amount), fmt(row.retention), fmt(row.net), row.status, row.source,
     ]);
     const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...body.map((row) => row.map(csvCell).join(";"))].join("\r\n");
     download(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-comprovativos-" + safeName(companyName) + "-" + month + ".csv");
@@ -158,7 +164,7 @@ export function ReceiptsSpreadsheet({
         <div><p className="text-xs text-slate-500">Total líquido estimado</p><p className="font-semibold tabular-nums">{fmt(totals.net)} Kz</p></div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1250px] border-collapse text-xs">
+        <table className="w-full min-w-[1450px] border-collapse text-xs">
           <thead className="bg-slate-100 text-left text-slate-700"><tr>{headers.map((header) => <th key={header} className="border border-slate-200 px-3 py-3 font-semibold">{header}</th>)}</tr></thead>
           <tbody>
             {rows.map((row, index) => <tr key={row.id} className={index % 2 ? "bg-slate-50" : "bg-white"}>
@@ -171,8 +177,9 @@ export function ReceiptsSpreadsheet({
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.retention)}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.net)}</td>
               <td className="border border-slate-200 px-3 py-2">{row.status}</td>
+              <td className="border border-slate-200 px-3 py-2">{row.source}</td>
             </tr>)}
-            {!rows.length && <tr><td colSpan={9} className="border border-slate-200 px-4 py-10 text-center text-slate-500">Ainda não existem comprovativos validados neste período.</td></tr>}
+            {!rows.length && <tr><td colSpan={10} className="border border-slate-200 px-4 py-10 text-center text-slate-500">Ainda não existem comprovativos validados neste período.</td></tr>}
           </tbody>
         </table>
       </div>
