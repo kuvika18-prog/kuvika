@@ -65,7 +65,7 @@ begin
   processed_at=case when v_status in ('processed','partially_processed','ignored_no_payment_proof','inconclusive','failed','no_pdf') then now() else null end,
   updated_at=now()
  where l.company_id=v_company_id and l.email_id=v_email_id;
- return coalesce(new,old);
+ return new;
 end; $function$;
 update public.inbound_email_logs l set
  total_attachments_pdf=x.pdf, valid_proofs_count=x.approved, rejected_proofs_count=x.rejected,
