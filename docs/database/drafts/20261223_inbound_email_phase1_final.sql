@@ -478,7 +478,11 @@ begin
   v_reference := nullif(btrim(p_parsed->>'reference'),'');
   v_sha := nullif(p_audit->>'sha256','');
   v_forensic_status := coalesce(p_audit->>'status','rejeitado');
-  v_amount := nullif(p_parsed->>'amount','')::numeric;
+  v_amount := case
+    when nullif(p_parsed->>'amount','') is not null
+      and (p_parsed->>'amount')::numeric > 0 then (p_parsed->>'amount')::numeric
+    else null
+  end;
 
   -- Serialize identical hashes and bank/reference pairs to close concurrent races.
   if v_sha is not null then
@@ -1037,6 +1041,16 @@ begin
   update public.inbound_email_logs
   set pdf_found_count=v_pdf,approved_count=v_approved,rejected_count=v_rejected,
       duplicate_count=v_duplicate,quota_exceeded_count=v_quota,failed_count=v_failed,
+      last_error=(
+        select left(string_agg(
+          'PDF '||a.attachment_index::text||': '||a.last_error,
+          '; ' order by a.attachment_index
+        ),1000)
+        from public.inbound_email_attachments a
+        where a.email_id=v_email_id
+          and a.processing_status='failed'
+          and a.last_error is not null
+      ),
       processing_status=v_status,
       processed_at=case when v_status in ('processed','partial_failed','failed','no_pdf') then now() else null end,
       updated_at=now()
