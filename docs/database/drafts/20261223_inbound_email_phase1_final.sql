@@ -113,6 +113,7 @@ create table if not exists public.inbound_email_logs (
   rejected_count integer not null default 0,
   duplicate_count integer not null default 0,
   quota_exceeded_count integer not null default 0,
+  review_required_count integer not null default 0,
   failed_count integer not null default 0,
   last_error text,
   received_at timestamptz not null default now(),
@@ -124,7 +125,8 @@ create table if not exists public.inbound_email_logs (
   constraint inbound_email_logs_counts_check
     check (
       pdf_found_count >= 0 and approved_count >= 0 and rejected_count >= 0
-      and duplicate_count >= 0 and quota_exceeded_count >= 0 and failed_count >= 0
+      and duplicate_count >= 0 and quota_exceeded_count >= 0
+      and review_required_count >= 0 and failed_count >= 0
     )
 );
 
@@ -1029,6 +1031,7 @@ declare
   v_rejected integer;
   v_duplicate integer;
   v_quota integer;
+  v_review integer;
   v_failed integer;
   v_open integer;
   v_status text;
@@ -1040,9 +1043,10 @@ begin
     count(*) filter(where processing_status='rejected')::integer,
     count(*) filter(where processing_status='duplicate')::integer,
     count(*) filter(where processing_status='quota_exceeded')::integer,
+    count(*) filter(where processing_status='review_required')::integer,
     count(*) filter(where processing_status='failed')::integer,
-    count(*) filter(where processing_status in ('ingesting','queued','processing','review_required'))::integer
-  into v_pdf,v_approved,v_rejected,v_duplicate,v_quota,v_failed,v_open
+    count(*) filter(where processing_status in ('ingesting','queued','processing'))::integer
+  into v_pdf,v_approved,v_rejected,v_duplicate,v_quota,v_review,v_failed,v_open
   from public.inbound_email_attachments
   where email_id=v_email_id;
 
@@ -1056,7 +1060,8 @@ begin
 
   update public.inbound_email_logs
   set pdf_found_count=v_pdf,approved_count=v_approved,rejected_count=v_rejected,
-      duplicate_count=v_duplicate,quota_exceeded_count=v_quota,failed_count=v_failed,
+      duplicate_count=v_duplicate,quota_exceeded_count=v_quota,
+      review_required_count=v_review,failed_count=v_failed,
       last_error=(
         select left(string_agg(
           'PDF '||a.attachment_index::text||': '||a.last_error,
