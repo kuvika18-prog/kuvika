@@ -12,7 +12,10 @@ alter table public.planos
   add column if not exists max_email_receipts integer;
 
 update public.planos
-   set max_email_receipts = max_receipts
+   set max_email_receipts = case
+     when code='empresa_pro' then 1000
+     else max_receipts
+   end
  where max_email_receipts is null;
 
 alter table public.planos
