@@ -65,6 +65,8 @@ create table if not exists public.company_email_integrations (
     check (integration_status in ('disabled','pending','active','paused')),
   constraint company_email_integrations_active_address_check
     check (integration_status <> 'active' or inbound_email_address is not null),
+  constraint company_email_integrations_address_lower_check
+    check (inbound_email_address is null or inbound_email_address=lower(btrim(inbound_email_address))),
   constraint company_email_integrations_category_company_fkey
     foreign key (default_email_category_id, company_id)
     references public.receipt_categories(id, company_id)
@@ -733,6 +735,9 @@ begin
   end if;
 
   if v_sub.status='trial' or v_plan.code='empresa_free_trial' then
+    if v_sub.credits_expires_at is not null and now()>v_sub.credits_expires_at then
+      return 0;
+    end if;
     v_cap := coalesce(v_sub.credits_limit,v_plan.max_email_receipts,20);
   else
     v_cap := coalesce(v_plan.max_email_receipts,v_plan.max_receipts);
