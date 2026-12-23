@@ -125,6 +125,7 @@ async function updateAttachmentFailure(
   index: number,
   filename: string,
   error: unknown,
+  filePath: string | null,
 ): Promise<void> {
   const message = error instanceof Error ? error.message : "Unknown attachment ingestion error";
   const { error: updateError } = await supabase.from("inbound_email_attachments").upsert({
@@ -134,6 +135,7 @@ async function updateAttachmentFailure(
     attachment_index: index,
     file_name: filename.slice(0, 255),
     content_type: "application/pdf",
+    file_path: filePath,
     processing_status: "failed",
     last_error: message.slice(0, 1000),
   }, { onConflict: "email_id,attachment_id" });
@@ -278,6 +280,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
       continue;
     }
 
+    let storedPath: string | null = null;
     try {
       if (!attachment.id || !attachment.download_url) {
         throw new Error("Resend did not provide attachment id or download_url.");
@@ -305,6 +308,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
       const safeEmailId = safeSegment(emailId);
       const safeAttachmentId = safeSegment(attachment.id);
       const storagePath = `${companyId}/email-inbox/${safeEmailId}/${String(index).padStart(2, "0")}_${timestamp}_${safeAttachmentId}.pdf`;
+      storedPath = storagePath;
 
       const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, bytes, {
         contentType: "application/pdf",
@@ -344,7 +348,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
       queuedCount += 1;
     } catch (error) {
       failedCount += 1;
-      await updateAttachmentFailure(companyId, emailId, attachmentId, index, filename, error);
+      await updateAttachmentFailure(companyId, emailId, attachmentId, index, filename, error, storedPath);
       console.error("[inbound-email] PDF attachment ingestion failed", {
         emailId, attachmentId, index,
         error: error instanceof Error ? error.message : String(error),
@@ -353,10 +357,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
   }
 
   const { error: finalizeError } = await supabase.from("inbound_email_logs").update({
-    processing_status: queuedCount > 0 ? "processing" : "failed",
     pdf_found_count: pdfs.length,
-    failed_count: failedCount,
-    last_error: failedCount > 0 ? `${failedCount} PDF attachment(s) failed during ingestion.` : null,
     updated_at: new Date().toISOString(),
   }).eq("email_id", emailId);
   if (finalizeError) throw new Error(`Could not finalize inbound email log: ${finalizeError.message}`);
