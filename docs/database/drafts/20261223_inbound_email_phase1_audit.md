@@ -9,7 +9,7 @@ Estado: código preparado em branches; **nenhuma migração foi aplicada à prod
 - PostgreSQL 17.12; projecto `ACTIVE_HEALTHY`.
 - 51 migrações registadas; última: `20261222155326_fix_retryable_reservations`.
 - `public.receipts` já tem os campos forenses, hash SHA-256, metadados bancários, categoria, aprovação, reconciliação e `source`.
-- O CHECK actual de `receipts.source` aceita `whatsapp` e `manual_upload`; o SQL final acrescenta `email`.
+- O CHECK actual de `receipts.source` aceita `whatsapp` e `manual_upload`; o SQL final acrescenta `email` e expõe `source_channel` como coluna gerada a partir de `source`, evitando divergência entre os dois campos.
 - O CHECK actual de `receipts.status` aceita `pendente`, `em_analise`, `confirmado`, `suspeito`, `fraude`, `rejeitado`; o SQL final acrescenta `duplicate` e `quota_exceeded`.
 - A fila `private.receipt_processing_jobs` é específica de WhatsApp. O SQL final **não altera a fila nem as RPCs WhatsApp**: cria `private.email_receipt_processing_jobs` e RPCs próprias para e-mail.
 - O worker Node actual usa `filterBankPdf`, `parseAngolaBankReceipt` e `auditReceipt`; o novo worker reutiliza estes mesmos componentes.
