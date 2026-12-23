@@ -19,11 +19,11 @@ Expected: one receipt row with rejected/fraud outcome; the relevant channel quot
 
 ## Test 3 — proforma/contract
 Send a PDF containing clear commercial markers (Fatura Proforma, Proforma, Orçamento or Contrato) and no completed bank settlement structure.
-Expected: no receipts row; no quota change; no financial notification; attachment status ignored_non_financial; email log ignored_non_financial_count=1 and total_attachments_pdf=1.
+Expected: no receipts row; no quota change; no financial notification; attachment status ignored_non_financial; email log ignored_non_financial_count=1 and total_attachments_pdf=1; file_path remains NULL and no object is created in the permanent kuvika-receipts bucket.
 
 ## Test 4 — corrupt, password-protected or image-only PDF
 Run separate variants for a corrupt/password-protected PDF and a raster-only PDF with no extractable text. The raster-only fixture must contain the visible test text on the page as an image, with no selectable text layer.
-Expected: no receipts row; no quota change; no financial notification; attachment status inconclusive; email log inconclusive_count=1 and total_attachments_pdf=1. WhatsApp receives a neutral request for an original readable PDF.
+Expected: no receipts row; no quota change; no financial notification; attachment status inconclusive; email log inconclusive_count=1 and total_attachments_pdf=1; file_path remains NULL and no object is created in the permanent kuvika-receipts bucket. WhatsApp receives a neutral request for an original readable PDF.
 
 ## Test 5 — mixed email
 Send one email containing the known-good test fixture from Test 1 and the proforma PDF from Test 3 as separate attachments.
@@ -35,5 +35,8 @@ Expected: only the payment proof creates a receipts row, consumes one email quot
 - Confirm accountants still see only approved/confirmed receipts for actively linked companies.
 - Confirm the accountant spreadsheet preserves all existing columns and shows source/remitter separately (email sender for email; WhatsApp source for WhatsApp).
 - Confirm no automatic outbound email is sent.
+- Confirm NON_FINANCIAL_DOCUMENT and INCONCLUSIVE_DOCUMENT are classified in memory by the inbound webhook before any permanent Storage upload.
+- Confirm PAYMENT_PROOF is uploaded to the private bucket before forensic processing, and the stored file remains available for both approved and rejected forensic outcomes.
+- Confirm a paused company address processes no financial attachments; it only recognizes the allowlisted Google forwarding-confirmation message and exposes its validated Google-hosted link through the authenticated company RPC for a deliberate administrator click.
 - Confirm WhatsApp queue, notifications, categories and quota remain unchanged for PAYMENT_PROOF.
 - Confirm ignored/inconclusive PDFs are not in receipts, not visible in accountant sheet, and do not produce financial notifications.
