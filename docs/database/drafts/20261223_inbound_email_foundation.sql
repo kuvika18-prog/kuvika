@@ -95,7 +95,7 @@ $function$;
 revoke all on function public.set_company_email_default_category(uuid, uuid)
   from public, anon;
 grant execute on function public.set_company_email_default_category(uuid, uuid)
-  to authenticated, service_role;
+  to authenticated;
 
 -- 2) Extend receipts without renaming or removing the legacy source column.
 alter table public.receipts
