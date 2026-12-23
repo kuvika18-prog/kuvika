@@ -6,7 +6,7 @@
 
 - [ ] Aplicar o SQL completo numa base de staging limpa, com a mesma versão/migrations da produção.
 - [ ] Confirmar criação de `company_email_integrations`, `inbound_email_logs`, `inbound_email_attachments`, `private.email_receipt_processing_jobs` e `private.email_validation_events`.
-- [ ] Confirmar que `receipts.source` aceita `email`, e que os estados `duplicate` e `quota_exceeded` são aceites.
+- [ ] Confirmar que `receipts.source` aceita `email`, que `source_channel` reflecte automaticamente `email`, e que os estados `duplicate` e `quota_exceeded` são aceites.
 - [ ] Confirmar que a fila WhatsApp original, as suas quatro RPCs e os seus registos não foram alterados.
 - [ ] Confirmar que `device_notifications.type` aceita `approved`, `rejected` e `duplicate`.
 - [ ] Confirmar que a publicação `supabase_realtime` contém `device_notifications` e `inbound_email_logs`.
