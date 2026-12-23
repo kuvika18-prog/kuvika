@@ -10,6 +10,23 @@ type Integration = {
   integration_status: string;
 };
 
+type ForwardingVerification = {
+  provider: string;
+  sender_email: string;
+  email_subject: string;
+  confirmation_url: string;
+  expires_at: string;
+};
+
+function isAllowedGoogleConfirmationUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && ["mail.google.com", "mail-settings.google.com"].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
 type EmailLog = {
   id: string;
   company_id: string;
@@ -76,6 +93,7 @@ function statusClass(status: string) {
 
 export function InboundEmailPanel({ companyId }: { companyId: string }) {
   const [integration, setIntegration] = useState<Integration | null>(null);
+  const [verification, setVerification] = useState<ForwardingVerification | null>(null);
   const [logs, setLogs] = useState<EmailLog[]>([]);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -95,6 +113,15 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
     if (attachmentResult.error) throw attachmentResult.error;
     setLogs((logResult.data ?? []) as EmailLog[]);
     setAttachments((attachmentResult.data ?? []) as Attachment[]);
+  }, [companyId]);
+
+  const loadVerification = useCallback(async () => {
+    const { data, error } = await supabase.rpc("get_company_inbound_email_verification", {
+      p_company_id: companyId,
+    });
+    if (error) throw error;
+    const row = Array.isArray(data) ? data[0] : data;
+    setVerification((row as ForwardingVerification | undefined) ?? null);
   }, [companyId]);
 
   const load = useCallback(async () => {
@@ -118,12 +145,13 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
         });
       }
       await loadHistory();
+      await loadVerification();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível carregar a recepção por e-mail.");
     } finally {
       setLoading(false);
     }
-  }, [companyId, loadHistory]);
+  }, [companyId, loadHistory, loadVerification]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -252,10 +280,29 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
             Configure o encaminhamento no serviço de e-mail da empresa, usando exclusivamente o endereço Kuvika acima. Não partilhe este endereço publicamente.
           </p>
           <ol className="mt-3 list-inside list-decimal space-y-2 text-sm">
-            <li><strong>Gmail / Google Workspace:</strong> abra Definições, escolha Ver todas as definições, entre em Encaminhamento e POP/IMAP, adicione o endereço Kuvika e siga a confirmação apresentada pelo Google.</li>
+            <li><strong>Gmail / Google Workspace:</strong> abra Definições, escolha Ver todas as definições, entre em Encaminhamento e POP/IMAP e adicione o endereço Kuvika. Quando o Google enviar a mensagem de confirmação, o Kuvika apresentará o link nesta página para abertura manual.</li>
             <li><strong>Outlook:</strong> abra Definições, Correio, Encaminhamento, introduza o endereço Kuvika e guarde. Em contas Microsoft 365 empresariais, o administrador pode ter de autorizar o encaminhamento externo.</li>
             <li>Depois de concluir a configuração no fornecedor, aguarde a abertura da fase de testes para enviar a mensagem de teste. A recepção continua pausada nesta fase.</li>
           </ol>
+          {verification && isAllowedGoogleConfirmationUrl(verification.confirmation_url) && (
+            <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3">
+              <p className="text-sm font-semibold text-amber-900">Confirmação manual do Google disponível</p>
+              <p className="mt-1 text-xs text-amber-800">
+                Mensagem recebida de {verification.sender_email}. O link expira em {new Date(verification.expires_at).toLocaleString("pt-PT")}.
+              </p>
+              <a
+                href={verification.confirmation_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 inline-flex text-sm font-semibold text-blue-700 underline"
+              >
+                Abrir confirmação do Google
+              </a>
+              <p className="mt-2 text-xs text-amber-800">
+                Depois de abrir, volte às definições do Gmail e conclua a gravação do encaminhamento. O Kuvika não executa esta confirmação por si.
+              </p>
+            </div>
+          )}
           <p className="mt-3 text-xs text-muted-foreground">
             O Kuvika não abre automaticamente links de confirmação recebidos por e-mail. Esta protecção evita que mensagens falsas executem acções em contas externas.
           </p>
