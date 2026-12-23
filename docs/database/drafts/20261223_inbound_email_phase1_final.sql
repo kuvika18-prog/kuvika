@@ -188,7 +188,8 @@ alter table public.receipts
   add column if not exists email_message_id text,
   add column if not exists email_attachment_id text,
   add column if not exists sender_email text,
-  add column if not exists email_subject text;
+  add column if not exists email_subject text,
+  add column if not exists source_channel text generated always as (source) stored;
 
 alter table public.receipts drop constraint if exists receipts_source_check;
 alter table public.receipts
