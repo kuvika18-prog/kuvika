@@ -904,21 +904,21 @@ begin
 
   if v_type='approved' then
     v_title := 'Comprovativo aprovado';
-    v_message := 'Comprovativo via '||case when new.source='email' then 'E-mail' else 'WhatsApp' end||
+    v_message := 'Comprovativo via '||case new.source when 'email' then 'E-mail' when 'whatsapp' then 'WhatsApp' else 'Upload manual' end||
       ': '||to_char(coalesce(new.amount,0),'FM999G999G999G990D00')||' Kz ('||
       coalesce(new.bank_code,'banco não identificado')||') validado com sucesso.';
     v_sound := 'cash_register';
   elsif v_type='duplicate' then
     v_title := 'Comprovativo duplicado';
     v_message := 'Alerta: comprovativo via '||
-      case when new.source='email' then 'E-mail' else 'WhatsApp' end||
+      case new.source when 'email' then 'E-mail' when 'whatsapp' then 'WhatsApp' else 'Upload manual' end||
       ' identificado como duplicado. Referência: '||
       coalesce(nullif(btrim(new.reference),''),'não identificada')||'. Requer revisão.';
     v_sound := 'alert';
   else
     v_title := 'Comprovativo rejeitado';
     v_message := 'Alerta: comprovativo via '||
-      case when new.source='email' then 'E-mail' else 'WhatsApp' end||
+      case new.source when 'email' then 'E-mail' when 'whatsapp' then 'WhatsApp' else 'Upload manual' end||
       ' rejeitado ou suspeito. '||
       coalesce(nullif(btrim(new.rejection_reason),''),'Consulte os detalhes da auditoria.');
     v_sound := 'alert';
