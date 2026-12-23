@@ -202,6 +202,10 @@ create unique index if not exists receipts_company_email_attachment_uidx
   on public.receipts(company_id, email_message_id, email_attachment_id)
   where email_message_id is not null and email_attachment_id is not null;
 
+create index if not exists receipts_file_sha256_lookup_idx
+  on public.receipts(file_sha256)
+  where file_sha256 is not null;
+
 create index if not exists receipts_bank_reference_lookup_idx
   on public.receipts(bank_code, upper(btrim(reference)))
   where reference is not null;
@@ -501,11 +505,15 @@ begin
     if v_sub.id is null then
       v_quota_exceeded := true;
       v_quota_reason := 'SUBSCRIPTION_NOT_FOUND';
-    elsif v_sub.status not in ('trial','active')
-       or (v_sub.expires_at is not null and now()>v_sub.expires_at) then
+    else
+      v_subscription_id := v_sub.id;
+    end if;
+
+    if v_sub.id is not null and (v_sub.status not in ('trial','active')
+       or (v_sub.expires_at is not null and now()>v_sub.expires_at)) then
       v_quota_exceeded := true;
       v_quota_reason := 'SUBSCRIPTION_INACTIVE_OR_EXPIRED';
-    else
+    elsif v_sub.id is not null then
       select p.* into v_plan from public.planos p where p.id=v_sub.plan_id;
       if v_sub.email_usage_period_start + make_interval(days=>v_sub.billing_period_days) <= now() then
         update public.subscriptions
@@ -529,7 +537,6 @@ begin
         update public.subscriptions
         set email_receipt_usage=email_receipt_usage+1,updated_at=now()
         where id=v_sub.id;
-        v_subscription_id := v_sub.id;
         v_period_start := v_sub.email_usage_period_start;
       end if;
     end if;
