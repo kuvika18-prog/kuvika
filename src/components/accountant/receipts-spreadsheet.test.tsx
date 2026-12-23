@@ -71,3 +71,34 @@ describe("ReceiptsSpreadsheet", () => {
     await waitFor(() => expect(onAuthorizeExport).toHaveBeenCalledTimes(1));
   });
 });
+
+
+it("shows the email sender as provenance without replacing the PDF payer", () => {
+  render(
+    <ReceiptsSpreadsheet
+      receipts={[{ ...receipt, source: "email", sender_email: "financeiro@empresa-teste.ao" }]}
+      categories={[category]}
+      month="2026-12"
+      companyName="Empresa de teste"
+      onCategoryChange={vi.fn().mockResolvedValue(undefined)}
+      onAuthorizeExport={vi.fn().mockResolvedValue(false)}
+    />,
+  );
+  expect(screen.getByText("Cliente de teste")).toBeTruthy();
+  expect(screen.getByText("E-mail · financeiro@empresa-teste.ao")).toBeTruthy();
+});
+
+
+it("uses the inbound email sender as the fallback when the PDF has no payer name", () => {
+  render(
+    <ReceiptsSpreadsheet
+      receipts={[{ ...receipt, originator_name: null, source: "email", sender_email: "tesouraria@empresa-teste.ao" }]}
+      categories={[category]}
+      month="2026-12"
+      companyName="Empresa de teste"
+      onCategoryChange={vi.fn().mockResolvedValue(undefined)}
+      onAuthorizeExport={vi.fn().mockResolvedValue(false)}
+    />,
+  );
+  expect(screen.getByText("tesouraria@empresa-teste.ao")).toBeTruthy();
+});
