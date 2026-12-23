@@ -253,13 +253,20 @@ async function captureGoogleForwardingConfirmation(
     subject?: string;
     html?: string | null;
     text?: string | null;
+    headers?: Record<string, string | string[]>;
   };
   const sender = email.from ? extractEmailAddress(email.from) : null;
   const subject = email.subject ?? "";
+  const authResults = Object.entries(email.headers ?? {})
+    .filter(([name]) => name.toLowerCase() === "authentication-results")
+    .map(([, value]) => String(value))
+    .join(" ");
+  const authenticatedGoogleSender = /dkim=pass/i.test(authResults) && /google\\.com/i.test(authResults);
   if (
     !sender ||
     !["forwarding-noreply@google.com", "forwarding-noreply@googlemail.com"].includes(sender) ||
-    !/gmail.*forward|forward.*gmail/i.test(subject)
+    !/gmail.*forward|forward.*gmail/i.test(subject) ||
+    !authenticatedGoogleSender
   ) return false;
 
   const recipients = getRecipientAddresses(email.to);
