@@ -38,7 +38,7 @@ export interface CompanyMember {
 
 export type BankCode = "BAI" | "BFA" | "ATL" | "BIC" | "MCX" | "OUTRO";
 export type PaymentMethod = "transferencia" | "multicaixa_express" | "deposito" | "outro";
-export type ReceiptStatus = "confirmado" | "suspeito" | "fraude" | "pendente" | "rejeitado";
+export type ReceiptStatus = "confirmado" | "suspeito" | "fraude" | "pendente" | "rejeitado" | "duplicate" | "quota_exceeded";
 export type CheckState = "ok" | "atencao" | "alerta" | "pendente";
 
 export interface AuditCheck {
