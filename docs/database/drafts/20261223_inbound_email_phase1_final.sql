@@ -924,6 +924,12 @@ begin
 end;
 $function$;
 
+alter table public.device_notifications
+  drop constraint if exists device_notifications_type_check;
+alter table public.device_notifications
+  add constraint device_notifications_type_check
+  check (type = any (array['approved','rejected','duplicate']::text[]));
+
 -- The device_notifications table already has per-user SELECT RLS. service_role bypasses RLS.
 drop policy if exists device_notifications_mark_read_own on public.device_notifications;
 create policy device_notifications_mark_read_own
