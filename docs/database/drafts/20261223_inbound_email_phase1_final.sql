@@ -559,7 +559,8 @@ begin
       v_quota_reason := 'SUBSCRIPTION_INACTIVE_OR_EXPIRED';
     elsif v_sub.id is not null then
       select p.* into v_plan from public.planos p where p.id=v_sub.plan_id;
-      if v_sub.email_usage_period_start + make_interval(days=>v_sub.billing_period_days) <= now() then
+      if v_sub.status <> 'trial' and v_plan.code <> 'empresa_free_trial'
+     and v_sub.email_usage_period_start + make_interval(days=>v_sub.billing_period_days) <= now() then
         update public.subscriptions
         set email_receipt_usage=0,email_usage_period_start=now(),updated_at=now()
         where id=v_sub.id;
@@ -572,7 +573,7 @@ begin
           v_quota_exceeded := true;
           v_quota_reason := 'FREE_TRIAL_EXPIRED';
         end if;
-        v_cap := coalesce(v_sub.credits_limit,v_plan.max_email_receipts,20);
+        v_cap := coalesce(v_plan.max_email_receipts,20);
       else
         v_cap := coalesce(v_plan.max_email_receipts,v_plan.max_receipts);
       end if;
@@ -761,7 +762,8 @@ begin
 
   select p.* into v_plan from public.planos p where p.id=v_sub.plan_id;
 
-  if v_sub.email_usage_period_start + make_interval(days=>v_sub.billing_period_days) <= now() then
+  if v_sub.status <> 'trial' and v_plan.code <> 'empresa_free_trial'
+     and v_sub.email_usage_period_start + make_interval(days=>v_sub.billing_period_days) <= now() then
     update public.subscriptions
     set email_receipt_usage=0,email_usage_period_start=now(),updated_at=now()
     where id=v_sub.id;
@@ -773,7 +775,7 @@ begin
     if v_sub.credits_expires_at is not null and now()>v_sub.credits_expires_at then
       return 0;
     end if;
-    v_cap := coalesce(v_sub.credits_limit,v_plan.max_email_receipts,20);
+    v_cap := coalesce(v_plan.max_email_receipts,20);
   else
     v_cap := coalesce(v_plan.max_email_receipts,v_plan.max_receipts);
   end if;
