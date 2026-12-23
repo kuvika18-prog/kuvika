@@ -53,12 +53,14 @@ Register the deployed function URL in Resend and subscribe to `email.received`. 
 
 The bucket remains private. The Edge Function and Node worker use service_role on the server. The panel should request short-lived signed URLs only through the authenticated Supabase client after RLS authorizes the company member or linked accountant. The SQL draft narrows active accountant object reads to receipts in confirmed/approved states; archived-history policy remains unchanged.
 
-## Rollout order
+## Rollout order — direct production (no paid staging)
 
-1. Apply the SQL draft to a staging project and run the checklist.
-2. Deploy `resend-inbound-webhook`.
-3. Deploy the backend worker code with `EMAIL_RECEIPT_WORKER_ENABLED=false`.
-4. Confirm webhook signature, routing, queue insertion and storage paths in staging.
-5. Enable `EMAIL_RECEIPT_WORKER_ENABLED=true` in the backend environment.
-6. Run the multi-PDF, duplicate, quota and notification tests.
-7. Only then schedule the production migration and deploy.
+1. Apply the reviewed SQL migration transactionally to production and verify every created object and policy.
+2. Confirm the deployed Edge Function, Resend webhook, domain and secrets.
+3. Deploy the backend worker code with `EMAIL_RECEIPT_WORKER_ENABLED` unset; the WhatsApp worker must remain online.
+4. Run controlled tests using a dedicated test company and fictitious PDFs only. Do not use customer receipts for tests.
+5. Verify webhook signature, tenant routing, private Storage, queue insertion, retry/backoff, idempotency, quota and in-app notifications.
+6. Enable `EMAIL_RECEIPT_WORKER_ENABLED=true` only after all controlled tests pass and the operator explicitly authorizes activation.
+7. Activate inbound addresses for real companies only after the worker is live and the panel permissions have been verified.
+
+No paid Supabase staging branch is required for this rollout. The worker remains disabled until the controlled production tests are complete.
