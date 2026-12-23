@@ -261,7 +261,7 @@ async function captureGoogleForwardingConfirmation(
     .filter(([name]) => name.toLowerCase() === "authentication-results")
     .map(([, value]) => String(value))
     .join(" ");
-  const authenticatedGoogleSender = /dkim=pass/i.test(authResults) && /google\\.com/i.test(authResults);
+  const authenticatedGoogleSender = /dkim=pass/i.test(authResults) && /google[.]com/i.test(authResults);
   if (
     !sender ||
     !["forwarding-noreply@google.com", "forwarding-noreply@googlemail.com"].includes(sender) ||
