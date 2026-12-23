@@ -1,15 +1,15 @@
 # Kuvika — Checklist de validação da Fase 1 (Inbound Email)
 
-**Executar primeiro num projecto Supabase de staging.** Não aplicar directamente à produção.
+**O utilizador optou por não criar staging devido ao custo.** A migração foi aplicada directamente na produção de forma transaccional. Executar esta checklist antes de activar o worker e antes de aceitar tráfego real.
 
 ## A. Migração e integridade
 
-- [ ] Aplicar o SQL completo numa base de staging limpa, com a mesma versão/migrations da produção.
+- [x] Aplicar a migração transaccional na produção e confirmar o registo em `supabase_migrations.schema_migrations`.
 - [ ] Confirmar criação de `company_email_integrations`, `inbound_email_logs`, `inbound_email_attachments`, `private.email_receipt_processing_jobs` e `private.email_validation_events`.
 - [ ] Confirmar que `receipts.source` aceita `email`, que `source_channel` reflecte automaticamente `email`, e que os estados `duplicate` e `quota_exceeded` são aceites.
-- [ ] Confirmar que a fila WhatsApp original, as suas quatro RPCs e os seus registos não foram alterados.
+- [x] Confirmar que a fila WhatsApp original e as RPCs existentes continuam presentes; validar também o arranque do worker WhatsApp nos logs Railway.
 - [ ] Confirmar que `device_notifications.type` aceita `approved`, `rejected` e `duplicate`.
-- [ ] Confirmar que a publicação `supabase_realtime` contém `device_notifications` e `inbound_email_logs`.
+- [x] Confirmar a publicação `supabase_realtime` com `device_notifications` e `inbound_email_logs`.
 
 ## B. Segurança e RLS
 
@@ -68,13 +68,15 @@
 
 - [ ] Executar os testes existentes do parser e auditoria WhatsApp.
 - [ ] Receber e processar um comprovativo WhatsApp de teste, confirmando reserva, auditoria, persistência e resposta existentes.
-- [ ] Confirmar que o worker inbound permanece desactivado até a migração e Edge Function estarem implantadas.
-- [ ] Activar `EMAIL_RECEIPT_WORKER_ENABLED=true` apenas depois dos testes de staging.
-- [ ] Só promover para produção após todos os itens acima passarem.
+- [x] Confirmar que o worker inbound foi publicado na Railway com a flag ausente e permanece desactivado.
+- [ ] Executar os testes controlados com empresa de teste e PDFs fictícios directamente na produção, sem dados de clientes.
+- [ ] Activar `EMAIL_RECEIPT_WORKER_ENABLED=true` apenas depois dos testes controlados e da confirmação do utilizador.
+- [ ] Não activar a recepção de empresas reais antes de o worker e os testes passarem.
 
 ## Limites de plano confirmados no esquema actual
 
-- Trial: 20 (ou o limite de créditos configurado na subscrição).
-- Básico: 150.
-- Pro: 1.000 para inbound email nesta proposta; o limite actual de comprovativos do plano Pro é 500 e não é alterado para WhatsApp.
-- Premium: ilimitado (`NULL`).
+- Trial: 20 inbound; WhatsApp mantém 20.
+- Básico: 150 inbound; WhatsApp mantém 150.
+- Pro: 1.000 inbound; WhatsApp mantém 500.
+- Premium: ilimitado (`NULL`) em ambos.
+- Arranque e Enterprise: excluídos da quota inbound (0); registos comerciais históricos não foram apagados.
