@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { MotionConfig } from "framer-motion";
+import { SiteFooter } from "@/components/landing/footer";
 import { Hero, HeroBackdrop } from "@/components/landing/hero";
 import { PricingSection } from "@/components/landing/pricing";
 import {
@@ -71,10 +72,7 @@ function Index() {
           <FaqSection />
           <FinalBanner />
         </main>
-        <footer className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-10 text-xs text-muted-foreground md:px-8">
-          <BrandLogo size="sm" />
-          <span>© {new Date().getFullYear()} Kuvika · Fintech &amp; Conciliação</span>
-        </footer>
+        <SiteFooter />
       </div>
     </MotionConfig>
   );
