@@ -80,7 +80,7 @@ begin
     where id = r.id;
   end loop;
 end;
-$;
+$$;
 
 create or replace function private.protect_company_inbound_alias()
 returns trigger
