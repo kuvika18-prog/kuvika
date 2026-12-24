@@ -40,7 +40,7 @@ begin
   end;
   if v_max_age_days < 1 or v_max_age_days > 3650 then v_max_age_days := 7; end if;
 
-  v_operation_date := coalesce(new.operation_date, new.transaction_at::date);
+  v_operation_date := coalesce(new.operation_date, (new.transaction_at at time zone 'Africa/Luanda')::date);
   new.operation_date := v_operation_date;
   v_certificate := coalesce(new.certificado_auditoria, '{}'::jsonb);
   v_reasons := coalesce(new.reasons, '{}'::text[]);
@@ -64,8 +64,8 @@ begin
   ) reason_rows;
 
   if v_operation_date is not null
-     and (v_operation_date < (coalesce(new.received_at, now())::date - v_max_age_days)
-       or v_operation_date > (coalesce(new.received_at, now())::date + 1)) then
+     and (v_operation_date < ((coalesce(new.received_at, now()) at time zone 'Africa/Luanda')::date - v_max_age_days)
+       or v_operation_date > ((coalesce(new.received_at, now()) at time zone 'Africa/Luanda')::date + 1)) then
     if new.status not in ('fraude','rejeitado','rejected') then new.status := 'suspeito'; end if;
     if not (v_date_reason = any(v_reasons)) then v_reasons := array_append(v_reasons, v_date_reason); end if;
     v_certificate := jsonb_set(
