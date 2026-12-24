@@ -1,6 +1,7 @@
 begin;
 
 alter table public.inbound_email_attachments
+  add column if not exists file_sha256 text,
   add column if not exists triage_classification text,
   add column if not exists triage_reason text,
   add column if not exists triage_anchors text[] not null default '{}';
@@ -361,5 +362,88 @@ begin
 end;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.fail_email_receipt_processing_job(p_job_id uuid, p_worker_id text, p_error text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_job record;
+  v_receipt_id uuid;
+  v_sha text;
+  v_reason text := 'Erro na análise forense: rever manualmente';
+begin
+  update private.email_receipt_processing_jobs
+  set status=case when attempts>=max_attempts then 'dead' else 'queued' end,
+      available_at=clock_timestamp()+make_interval(secs=>least(900,(5*power(2,least(attempts,8)))::integer)),
+      locked_by=null,locked_until=null,last_error=left(coalesce(p_error,'processing failed'),1000)
+  where id=p_job_id and status='processing' and locked_by=p_worker_id
+  returning status,company_id,email_id,attachment_id,sender_email,email_subject,
+            file_name,received_at,storage_path,last_error
+  into v_job;
+
+  if not found then return false; end if;
+
+  if v_job.status='dead' then
+    select a.file_sha256 into v_sha
+    from public.inbound_email_attachments a
+    where a.company_id=v_job.company_id
+      and a.email_id=v_job.email_id
+      and a.attachment_id=v_job.attachment_id;
+
+    insert into public.receipts(
+      company_id,source,source_channel,currency_code,received_at,status,
+      file_path,file_name,mime_type,file_sha256,metadata_analysis,
+      certificado_auditoria,sinais_auditoria,reconciliation_status,
+      auto_approved,rejection_reason,email_message_id,email_attachment_id,
+      sender_email,email_subject,reasons,operation_date,parser_name
+    ) values (
+      v_job.company_id,'email','email','AOA',coalesce(v_job.received_at,now()),'suspeito',
+      v_job.storage_path,left(coalesce(v_job.file_name,'comprovativo.pdf'),255),
+      'application/pdf',v_sha,
+      jsonb_build_object('source','email','forensic_error',left(coalesce(v_job.last_error,p_error,'processing failed'),1000),
+        'manual_review_required',true,'email_id',v_job.email_id,'attachment_id',v_job.attachment_id),
+      jsonb_build_object('status','revisao_manual','warnings',jsonb_build_array(v_reason),
+        'findings','[]'::jsonb,'checked_at',now()),
+      '[]'::jsonb,'por_conciliar',false,null,
+      v_job.email_id,v_job.attachment_id,lower(v_job.sender_email),left(v_job.email_subject,998),
+      array[v_reason],null,'email-forensic-worker-fallback'
+    )
+    on conflict (company_id,email_message_id,email_attachment_id)
+      where email_message_id is not null and email_attachment_id is not null
+    do nothing
+    returning id into v_receipt_id;
+
+    if v_receipt_id is null then
+      select r.id into v_receipt_id from public.receipts r
+      where r.company_id=v_job.company_id
+        and r.email_message_id=v_job.email_id
+        and r.email_attachment_id=v_job.attachment_id
+      limit 1;
+    end if;
+
+    update public.inbound_email_attachments
+    set processing_status='review_required',receipt_id=v_receipt_id,
+        last_error=v_reason || ': ' || left(coalesce(v_job.last_error,p_error,'processing failed'),800),
+        updated_at=now()
+    where company_id=v_job.company_id and email_id=v_job.email_id
+      and attachment_id=v_job.attachment_id;
+
+    insert into public.audit_logs(company_id,event_type,entity_type,entity_id,description,metadata)
+    select v_job.company_id,'receipt_review_required','receipt',v_receipt_id,
+      'O Motor Forense não concluiu a análise após as tentativas automáticas; revisão manual necessária.',
+      jsonb_build_object('source','email','email_id',v_job.email_id,
+        'attachment_id',v_job.attachment_id,'status','suspeito','reason',v_reason)
+    where v_receipt_id is not null
+      and not exists (select 1 from public.audit_logs l
+        where l.entity_type='receipt' and l.entity_id=v_receipt_id
+          and l.event_type='receipt_review_required'
+          and l.description like 'O Motor Forense não concluiu%');
+  end if;
+
+  return true;
+end;
+$function$;
 
 commit;
