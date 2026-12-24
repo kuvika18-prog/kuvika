@@ -282,14 +282,41 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
     return new Response("Accepted without a routable recipient", { status: 200 });
   }
 
-  const { data: integrations, error: integrationError } = await supabase
-    .from("company_email_integrations")
-    .select("company_id,inbound_email_address,integration_status")
-    .in("inbound_email_address", recipients);
+  const aliasParts = recipients
+    .filter((address) => address.endsWith("@docs.kuvika.online"))
+    .map((address) => address.slice(0, address.indexOf("@")).toLowerCase())
+    .filter((localPart) => !/^receber-[0-9a-f]{32}$/.test(localPart));
 
-  if (integrationError) throw new Error(`Company email lookup failed: ${integrationError.message}`);
+  // Priority 1: resolve the human-readable alias against companies.
+  const { data: aliasCompanies, error: aliasError } = aliasParts.length
+    ? await supabase.from("companies").select("id,inbound_email_alias").in("inbound_email_alias", aliasParts)
+    : { data: [], error: null };
+  if (aliasError) throw new Error(`Company alias lookup failed: ${aliasError.message}`);
 
-  const matchedCompanies = [...new Set((integrations ?? []).map((row) => row.company_id as string))];
+  const aliasCompanyIds = [...new Set((aliasCompanies ?? []).map((row) => row.id as string))];
+  const { data: aliasIntegrations, error: aliasIntegrationError } = aliasCompanyIds.length
+    ? await supabase.from("company_email_integrations")
+        .select("company_id,inbound_email_address,integration_status")
+        .in("company_id", aliasCompanyIds)
+    : { data: [], error: null };
+  if (aliasIntegrationError) throw new Error(`Company alias integration lookup failed: ${aliasIntegrationError.message}`);
+
+  // Priority 2: keep exact legacy UUID recipient lookup during the compatibility window.
+  const legacyCompanyIds = recipients
+    .filter((address) => /^receber-[0-9a-f]{32}@docs\.kuvika\.online$/.test(address))
+    .map((address) => {
+      const hex = address.slice("receber-".length, address.indexOf("@"));
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    });
+  const { data: legacyIntegrations, error: legacyError } = legacyCompanyIds.length
+    ? await supabase.from("company_email_integrations")
+        .select("company_id,inbound_email_address,integration_status")
+        .in("company_id", legacyCompanyIds)
+    : { data: [], error: null };
+  if (legacyError) throw new Error(`Legacy company lookup failed: ${legacyError.message}`);
+
+  const integrations = aliasCompanyIds.length ? (aliasIntegrations ?? []) : (legacyIntegrations ?? []);
+  const matchedCompanies = [...new Set(integrations.map((row) => row.company_id as string))];
   const receivedAt = event.data?.created_at ?? event.created_at ?? new Date().toISOString();
   const svixId = request.headers.get("svix-id");
 
@@ -315,7 +342,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
   const matchedIntegration = (integrations ?? []).find((row) => row.company_id === companyId);
   const recipientAddress = recipients.find((address) =>
     (integrations ?? []).some((row) => row.company_id === companyId && row.inbound_email_address === address)
-  ) ?? recipients[0];
+  ) ?? recipients.find((address) => aliasParts.includes(address.split("@")[0])) ?? recipients[0];
 
   // Paused addresses accept only a manual Google forwarding-verification link.
   // No attachment processing, storage upload, or automatic link execution occurs.
