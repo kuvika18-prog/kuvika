@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import pdfParse from "npm:pdf-parse@1.1.1";
 import { Buffer } from "node:buffer";
+import { classifyExtractedPdfText, type TriageResult } from "../_shared/document-triage.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -145,73 +146,6 @@ async function updateAttachmentFailure(
   if (updateError) throw new Error(`Could not persist attachment failure: ${updateError.message}`);
 }
 
-
-type TriageClassification = "PAYMENT_PROOF" | "NON_FINANCIAL_DOCUMENT" | "INCONCLUSIVE_DOCUMENT";
-
-type TriageResult = {
-  classification: TriageClassification;
-  reason: string;
-  anchors: string[];
-};
-
-function normalizeDocumentText(value: string): string {
-  return value.normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toUpperCase()
-    .replace(/[^A-Z0-9]+/g, " ").trim().replace(/\\s+/g, " ");
-}
-
-const PAYMENT_ANCHORS: Array<[string, RegExp]> = [
-  ["BAI", /(?:^|\\s)BAI(?:$|\\s)/],
-  ["BFA", /(?:^|\\s)BFA(?:$|\\s)/],
-  ["ATLANTICO", /(?:^|\\s)ATLANTICO(?:$|\\s)/],
-  ["BIC", /(?:^|\\s)BIC(?:$|\\s)/],
-  ["SOL", /(?:^|\\s)SOL(?:$|\\s)/],
-  ["MULTICAIXA", /(?:^|\\s)MULTICAIXA(?:$|\\s)/],
-  ["EXPRESS", /(?:^|\\s)EXPRESS(?:$|\\s)/],
-  ["EMIS", /(?:^|\\s)EMIS(?:$|\\s)/],
-  ["IBAN", /(?:^|\\s)IBAN(?:$|\\s)/],
-  ["AO06", /(?:^|\\s)AO\\s*06(?:$|\\s)/],
-  ["COMPROVATIVO", /(?:^|\\s)COMPROVATIVOS?(?:$|\\s)/],
-  ["TRANSFERENCIA", /(?:^|\\s)TRANSFERENCIAS?(?:$|\\s)/],
-  ["OPERACAO", /(?:^|\\s)OPERACOES?(?:$|\\s)/],
-  ["KZ", /(?:^|\\s)KZ(?:$|\\s)/],
-  ["AKZ", /(?:^|\\s)AKZ(?:$|\\s)/],
-];
-
-function classifyExtractedPdfText(
-  textValue: string,
-  fileName = "",
-  subject = "",
-): TriageResult {
-  const extractedText = String(textValue ?? "");
-  if (extractedText.trim().length < 15) {
-    return {
-      classification: "INCONCLUSIVE_DOCUMENT",
-      reason: "PDF sem camada de texto suficiente; requer revisão manual.",
-      anchors: [],
-    };
-  }
-
-  const normalized = normalizeDocumentText(
-    [extractedText, fileName, subject].filter(Boolean).join(" "),
-  );
-  const anchors = PAYMENT_ANCHORS
-    .filter(([, pattern]) => pattern.test(normalized))
-    .map(([name]) => name);
-
-  if (anchors.length > 0) {
-    return {
-      classification: "PAYMENT_PROOF",
-      reason: "Foram encontradas âncoras de pagamento; encaminhado obrigatoriamente para o Motor Forense.",
-      anchors,
-    };
-  }
-
-  return {
-    classification: "NON_FINANCIAL_DOCUMENT",
-    reason: "Não foram encontradas âncoras de pagamento no conteúdo, nome do ficheiro ou assunto.",
-    anchors: [],
-  };
-}
 
 async function classifyPdfBeforeStorage(
   bytes: Uint8Array,
