@@ -344,13 +344,24 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
     (integrations ?? []).some((row) => row.company_id === companyId && row.inbound_email_address === address)
   ) ?? recipients.find((address) => aliasParts.includes(address.split("@")[0])) ?? recipients[0];
 
-  // Paused addresses accept only a manual Google forwarding-verification link.
+  // Google forwarding verification messages must be captured for both active and
+  // paused integrations. The capture routine independently validates Google's sender,
+  // DKIM authentication, recipient and confirmation URL before storing anything.
+  const isGoogleForwardingCandidate = !!senderEmail
+    && ["forwarding-noreply@google.com", "forwarding-noreply@googlemail.com"].includes(senderEmail)
+    && /gmail.*forward|forward.*gmail/i.test(event.data?.subject ?? "");
+
+  if (isGoogleForwardingCandidate) {
+    const captured = await captureGoogleForwardingConfirmation(emailId, companyId, recipientAddress);
+    if (captured) {
+      return new Response("Google forwarding confirmation is ready for the company administrator", { status: 200 });
+    }
+  }
+
+  // Paused addresses still accept only a manually confirmed Google verification link.
   // No attachment processing, storage upload, or automatic link execution occurs.
   if (matchedIntegration?.integration_status !== "active") {
-    const captured = await captureGoogleForwardingConfirmation(emailId, companyId, recipientAddress);
-    return new Response(captured
-      ? "Google forwarding confirmation is ready for the company administrator"
-      : "Paused address; non-verification email ignored", { status: 200 });
+    return new Response("Paused address; non-verification email ignored", { status: 200 });
   }
 
   const { data: existingLog, error: existingLogError } = await supabase
