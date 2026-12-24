@@ -32,7 +32,7 @@ const labels: Record<string, string> = {
   inconclusive: "Inconclusivo", failed: "Falhou", no_pdf: "Sem PDF",
   approved: "Aprovado", rejected: "Rejeitado", duplicate: "Duplicado",
   quota_exceeded: "Limite atingido", review_required: "Revisão manual",
-  failed: "Falhou", ingesting: "A guardar PDF", queued: "Na fila",
+  ingesting: "A guardar PDF", queued: "Na fila",
   ignored_non_financial: "Não financeiro",
 };
 const badge = (status: string) =>
