@@ -65,27 +65,6 @@ create trigger companies_generate_inbound_alias
 before insert on public.companies
 for each row execute function private.set_company_inbound_alias_on_insert();
 
-create or replace function private.protect_company_inbound_alias()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if new.inbound_email_alias is distinct from old.inbound_email_alias
-     and coalesce(current_setting('kuvika.allow_inbound_alias_update', true), '') <> 'on' then
-    raise exception 'Inbound email alias can only be changed through the authorized RPC'
-      using errcode = '42501';
-  end if;
-  return new;
-end;
-$$;
-
-drop trigger if exists companies_protect_inbound_alias on public.companies;
-create trigger companies_protect_inbound_alias
-before update of inbound_email_alias on public.companies
-for each row execute function private.protect_company_inbound_alias();
-
 -- Backfill existing companies without changing any historical receipt/log foreign keys.
 do $$
 declare r record;
@@ -101,7 +80,28 @@ begin
     where id = r.id;
   end loop;
 end;
-$$;
+$;
+
+create or replace function private.protect_company_inbound_alias()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if new.inbound_email_alias is distinct from old.inbound_email_alias
+     and coalesce(current_setting('kuvika.allow_inbound_alias_update', true), '') <> 'on' then
+    raise exception 'Inbound email alias can only be changed through the authorized RPC'
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists companies_protect_inbound_alias on public.companies;
+create trigger companies_protect_inbound_alias
+before update of inbound_email_alias on public.companies
+for each row execute function private.protect_company_inbound_alias();
 
 create or replace function private.sync_company_inbound_email_address()
 returns trigger
