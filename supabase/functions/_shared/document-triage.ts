@@ -7,7 +7,10 @@ export type TriageResult = {
 
 function normalizeDocumentText(value: string): string {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase()
-    .replace(/[^A-Z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+    .replace(/[^A-Z0-9]+/g, " ")
+    .replace(/([A-Z])([0-9])/g, "$1 $2")
+    .replace(/([0-9])([A-Z])/g, "$1 $2")
+    .trim().replace(/\s+/g, " ");
 }
 
 const PAYMENT_ANCHORS: Array<[string, RegExp]> = [
@@ -23,7 +26,7 @@ const PAYMENT_ANCHORS: Array<[string, RegExp]> = [
   ["AO06", /(?:^|\s)AO\s*06(?:$|\s)/],
   ["COMPROVATIVO", /(?:^|\s)COMPROVATIVOS?(?:$|\s)/],
   ["TRANSFERENCIA", /(?:^|\s)TRANSFERENCIAS?(?:$|\s)/],
-  ["OPERACAO", /(?:^|\s)OPERACOES?(?:$|\s)/],
+  ["OPERACAO", /(?:^|\s)OPERAC(?:AO|OES)(?:$|\s)/],
   ["KZ", /(?:^|\s)KZ(?:$|\s)/],
   ["AKZ", /(?:^|\s)AKZ(?:$|\s)/],
 ];
