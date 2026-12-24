@@ -11,6 +11,11 @@ const RESEND_WEBHOOK_SECRET = Deno.env.get("RESEND_WEBHOOK_SECRET") ?? "";
 const BUCKET = "kuvika-receipts";
 const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_PDF_ATTACHMENTS = 20;
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !RESEND_API_KEY) {
@@ -423,6 +428,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
       }
 
       // Classify from memory before touching permanent Storage.
+      const fileSha256 = await sha256Hex(bytes);
       const triage = await classifyPdfBeforeStorage(bytes, filename, event.data?.subject ?? "");
       if (triage.classification !== "PAYMENT_PROOF") {
         const triageStatus = triage.classification === "NON_FINANCIAL_DOCUMENT"
@@ -441,6 +447,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
           triage_classification: triage.classification,
           triage_reason: triage.reason,
           triage_anchors: triage.anchors,
+          file_sha256: fileSha256,
           updated_at: new Date().toISOString(),
         }, { onConflict: "email_id,attachment_id" });
         if (triageUpsertError) throw new Error(`Could not persist PDF triage result: ${triageUpsertError.message}`);
@@ -470,6 +477,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
         triage_classification: triage.classification,
         triage_reason: triage.reason,
         triage_anchors: triage.anchors,
+        file_sha256: fileSha256,
         updated_at: new Date().toISOString(),
       }, { onConflict: "email_id,attachment_id" });
       if (attachmentUpsertError) throw new Error(`Could not persist attachment metadata: ${attachmentUpsertError.message}`);
