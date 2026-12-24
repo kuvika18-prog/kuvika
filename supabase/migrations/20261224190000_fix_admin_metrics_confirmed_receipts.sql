@@ -85,11 +85,10 @@ begin
             where cancelled.gateway_provider=bt.gateway_provider
               and cancelled.external_sale_id=bt.external_sale_id
               and cancelled.event_type='sale.cancelled'
-              and (
-                cancelled.event_timestamp is null
-                or coalesce(cancelled.event_timestamp,cancelled.created_at)
-                   >= coalesce(bt.event_timestamp,bt.created_at)
-              )
+              and cancelled.status='cancelled'
+              and cancelled.processed_at is not null
+              and cancelled.event_timestamp is not null
+              and cancelled.event_timestamp >= coalesce(bt.event_timestamp,bt.created_at)
           )
         group by 1
       ) x on x.month_start=m.month_start
