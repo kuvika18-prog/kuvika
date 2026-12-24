@@ -258,8 +258,8 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
                 <Pause className="mr-2 size-4" aria-hidden /> Pausar recepção
               </Button>
             ) : (
-              <Button size="sm" disabled>
-                <Play className="mr-2 size-4" aria-hidden /> Ativação bloqueada durante os testes
+              <Button size="sm" onClick={() => void changeStatus(true)} disabled={saving || loading || !integration?.inbound_email_address}>
+                <Play className="mr-2 size-4" aria-hidden /> Reactivar recepção
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => void load()} disabled={loading || saving}>
@@ -267,7 +267,9 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
             </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            A recepção está pausada durante a validação técnica. O endereço já está reservado para esta empresa; a activação só será disponibilizada depois dos testes controlados e da confirmação de elegibilidade do plano.
+            {integration?.integration_status === "active"
+              ? "A recepção está activa. Podes pausá-la a qualquer momento; a reactivação fica disponível enquanto o plano da empresa for elegível."
+              : "A recepção está pausada. Podes reactivá-la quando quiseres. A elegibilidade e os limites do plano são verificados pelo Supabase no momento da activação."}
           </p>
         </div>
 
@@ -282,7 +284,7 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
           <ol className="mt-3 list-inside list-decimal space-y-2 text-sm">
             <li><strong>Gmail / Google Workspace:</strong> abra Definições, escolha Ver todas as definições, entre em Encaminhamento e POP/IMAP e adicione o endereço Kuvika. Quando o Google enviar a mensagem de confirmação, o Kuvika apresentará o link nesta página para abertura manual.</li>
             <li><strong>Outlook:</strong> abra Definições, Correio, Encaminhamento, introduza o endereço Kuvika e guarde. Em contas Microsoft 365 empresariais, o administrador pode ter de autorizar o encaminhamento externo.</li>
-            <li>Depois de concluir a configuração no fornecedor, aguarde a abertura da fase de testes para enviar a mensagem de teste. A recepção continua pausada nesta fase.</li>
+            <li>Depois de concluir a configuração no fornecedor, confirme que a recepção está activa no Kuvika e envie uma mensagem de teste com um PDF. Se a empresa estiver pausada, use primeiro o botão Reactivar recepção.</li>
           </ol>
           {verification && isAllowedGoogleConfirmationUrl(verification.confirmation_url) && (
             <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3">
