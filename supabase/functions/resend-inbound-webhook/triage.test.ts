@@ -24,6 +24,7 @@ Deno.test("image-only PDF text extraction is inconclusive", () => {
 Deno.test("normalization matches accents and punctuation but not glued words", () => {
   const positive = classifyExtractedPdfText("Transferência bancária no valor de 5.000,00Kz.");
   assertEqual(positive.classification, "PAYMENT_PROOF", "punctuation and Kz");
+  assertEqual(positive.anchors.includes("KZ"), true, "KZ attached to amount");
   const negative = classifyExtractedPdfText("Solução de bairro residencial.");
   assertEqual(negative.classification, "NON_FINANCIAL_DOCUMENT", "SOL and BAI must not match glued words");
 });
