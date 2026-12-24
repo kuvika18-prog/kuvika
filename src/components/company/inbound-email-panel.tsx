@@ -258,8 +258,8 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
                 <Pause className="mr-2 size-4" aria-hidden /> Pausar recepção
               </Button>
             ) : (
-              <Button size="sm" disabled>
-                <Play className="mr-2 size-4" aria-hidden /> Ativação bloqueada durante os testes
+              <Button size="sm" onClick={() => void changeStatus(true)} disabled={saving || loading || !integration?.inbound_email_address}>
+                <Play className="mr-2 size-4" aria-hidden /> Reactivar recepção
               </Button>
             )}
             <Button size="sm" variant="ghost" onClick={() => void load()} disabled={loading || saving}>
@@ -267,7 +267,9 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
             </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            A recepção está pausada durante a validação técnica. O endereço já está reservado para esta empresa; a activação só será disponibilizada depois dos testes controlados e da confirmação de elegibilidade do plano.
+            {integration?.integration_status === "active"
+              ? "A recepção está activa. Podes pausá-la a qualquer momento; a reactivação fica disponível enquanto o plano da empresa for elegível."
+              : "A recepção está pausada. Podes reactivá-la quando quiseres. A elegibilidade e os limites do plano são verificados pelo Supabase no momento da activação."}
           </p>
         </div>
 
