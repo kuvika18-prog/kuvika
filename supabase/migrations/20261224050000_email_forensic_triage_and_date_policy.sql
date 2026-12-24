@@ -48,15 +48,20 @@ begin
   v_certificate := coalesce(new.certificado_auditoria, '{}'::jsonb);
   v_reasons := coalesce(new.reasons, '{}'::text[]);
 
-  if jsonb_typeof(v_certificate->'warnings') = 'array' then
-    select coalesce(array_agg(value), '{}'::text[])
-      into v_reasons
-    from (
-      select jsonb_array_elements_text(v_certificate->'warnings') as value
-      union
-      select unnest(v_reasons)
-    ) reasons_union;
-  end if;
+  select coalesce(array_agg(distinct value), '{}'::text[])
+    into v_reasons
+  from (
+    select unnest(v_reasons) as value
+    union all
+    select jsonb_array_elements_text(v_certificate->'warnings')
+      where jsonb_typeof(v_certificate->'warnings') = 'array'
+    union all
+    select jsonb_array_elements_text(v_certificate->'reasons')
+      where jsonb_typeof(v_certificate->'reasons') = 'array'
+    union all
+    select jsonb_array_elements_text(v_certificate->'findings')
+      where jsonb_typeof(v_certificate->'findings') = 'array'
+  ) reasons_union;
 
   if v_operation_date is not null
      and (v_operation_date < (coalesce(new.received_at, now())::date - v_max_age_days)
