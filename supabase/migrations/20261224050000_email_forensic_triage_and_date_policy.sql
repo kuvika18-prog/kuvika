@@ -33,6 +33,7 @@ begin
   if new.source <> 'email' then
     return new;
   end if;
+  new.source_channel := 'email';
 
   v_max_age_days := case
     when coalesce(current_setting('app.receipt_max_age_days', true), '') ~ '^[0-9]+
@@ -90,7 +91,7 @@ $function$;
 
 drop trigger if exists trg_apply_email_receipt_date_policy on public.receipts;
 create trigger trg_apply_email_receipt_date_policy
-before insert or update of source, status, transaction_at, received_at, operation_date, reasons
+before insert or update of source, source_channel, status, transaction_at, received_at, operation_date, reasons
 on public.receipts
 for each row execute function private.apply_email_receipt_date_policy();
 
