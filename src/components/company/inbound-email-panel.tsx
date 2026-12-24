@@ -310,59 +310,6 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
           </p>
         </div>
 
-        <div>
-          <h3 className="text-sm font-semibold">Histórico de e-mails recebidos</h3>
-          {loading ? <p className="py-4 text-sm text-muted-foreground">A carregar histórico…</p> : logs.length === 0 ? (
-            <p className="py-4 text-sm text-muted-foreground">Ainda não existem e-mails registados para esta empresa.</p>
-          ) : (
-            <div className="mt-3 space-y-3">
-              {logs.map((log) => (
-                <div key={log.id} className="rounded-lg border p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium">{log.email_subject || "(Sem assunto)"}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{log.sender_email || "Remetente desconhecido"} · {new Date(log.received_at).toLocaleString("pt-PT")}</p>
-                    </div>
-                    <span className={`rounded-full px-2 py-1 text-xs font-medium ${statusClass(log.processing_status)}`}>
-                      {statusLabels[log.processing_status] ?? log.processing_status}
-                    </span>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span>{log.total_attachments_pdf} PDF(s)</span>
-                    <span>{log.valid_proofs_count} comprovativo(s) aprovado(s)</span>
-                    <span>{log.rejected_proofs_count} rejeitado(s)</span>
-                    <span>{log.duplicate_proofs_count} duplicado(s)</span>
-                    <span>{log.ignored_non_financial_count} não financeiro(s)</span>
-                    <span>{log.inconclusive_count} inconclusivo(s)</span>
-                    <span>{log.quota_exceeded_count} acima do limite</span>
-                    <span>{log.failed_count} falha(s)</span>
-                  </div>
-                  {(attachmentsByEmail.get(log.company_id + ":" + log.email_id) ?? []).map((attachment) => (
-                    <div key={attachment.id} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm">{attachment.file_name}</p>
-                          {attachment.last_error && <p className={`text-xs ${attachment.processing_status === "failed" || attachment.processing_status === "rejected" ? "text-red-600" : "text-amber-700"}`}>{attachment.last_error}</p>}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className={`rounded-full px-2 py-1 text-xs font-medium ${statusClass(attachment.processing_status)}`}>
-                          {statusLabels[attachment.processing_status] ?? attachment.processing_status}
-                        </span>
-                        {attachment.file_path && (
-                          <Button size="sm" variant="outline" onClick={() => void openPdf(attachment)} disabled={openingId === attachment.id}>
-                            {openingId === attachment.id ? "A abrir…" : "Abrir PDF"}
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       </div>
     </Panel>
   );
