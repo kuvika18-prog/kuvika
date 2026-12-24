@@ -119,6 +119,10 @@ function getRecipientAddresses(value: string[] | string | undefined): string[] {
   return [...new Set(entries.map(extractEmailAddress).filter((item): item is string => !!item))];
 }
 
+function isGoogleForwardingSubject(subject: string): boolean {
+  return /gmail.{0,160}(?:forward(?:ing)?|encaminhamento|encaminhar)|(?:forward(?:ing)?|encaminhamento|encaminhar).{0,160}gmail|confirma(?:ç|c)ão.{0,80}encaminhamento/i.test(subject);
+}
+
 function safeSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 100);
 }
@@ -232,7 +236,7 @@ async function captureGoogleForwardingConfirmation(
   if (
     !sender ||
     !["forwarding-noreply@google.com", "forwarding-noreply@googlemail.com"].includes(sender) ||
-    !/gmail.*forward|forward.*gmail/i.test(subject) ||
+    !isGoogleForwardingSubject(subject) ||
     !authenticatedGoogleSender
   ) return false;
 
@@ -349,7 +353,7 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
   // DKIM authentication, recipient and confirmation URL before storing anything.
   const isGoogleForwardingCandidate = !!senderEmail
     && ["forwarding-noreply@google.com", "forwarding-noreply@googlemail.com"].includes(senderEmail)
-    && /gmail.*forward|forward.*gmail/i.test(event.data?.subject ?? "");
+    && isGoogleForwardingSubject(event.data?.subject ?? "");
 
   if (isGoogleForwardingCandidate) {
     const captured = await captureGoogleForwardingConfirmation(emailId, companyId, recipientAddress);
