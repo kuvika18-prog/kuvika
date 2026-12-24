@@ -118,7 +118,7 @@ function PlanCard({ plan }: { plan: Plan }) {
       <Link
         to="/register"
         className={cn(
-          "mt-8 inline-flex h-12 items-center justify-center rounded-full px-6 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
+          "mt-8 inline-flex h-12 shrink-0 items-center justify-center rounded-full px-6 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
           f
             ? "bg-brand text-primary-foreground shadow-brand hover:bg-brand-hover"
             : "bg-success-soft text-brand-hover hover:bg-brand hover:text-primary-foreground",

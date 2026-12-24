@@ -87,10 +87,7 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
           p_enabled: false,
         }).single();
         if (createError) throw createError;
-        setIntegration({
-          inbound_email_address: created.inbound_email_address,
-          integration_status: created.integration_status,
-        });
+        setIntegration(created as Integration);
       }
       await loadVerification();
     } catch (error) {
@@ -110,10 +107,7 @@ export function InboundEmailPanel({ companyId }: { companyId: string }) {
         p_enabled: enabled,
       }).single();
       if (error) throw error;
-      setIntegration({
-        inbound_email_address: data.inbound_email_address,
-        integration_status: data.integration_status,
-      });
+      setIntegration(data as Integration);
       toast.success(enabled ? "Recepção por e-mail activada." : "Recepção por e-mail pausada.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Não foi possível alterar a recepção por e-mail.");

@@ -22,8 +22,8 @@ import { Route as AccountantReferralsRouteImport } from './routes/accountant.ref
 import { Route as AccountantRequestsRouteImport } from './routes/accountant.requests'
 import { Route as AppIndexRouteImport } from './routes/app.index'
 import { Route as AppDashboardRouteImport } from './routes/app.dashboard'
-import { Route as AppReceiptsRouteImport } from './routes/app.receipts'
 import { Route as AppHistoryRouteImport } from './routes/app.history'
+import { Route as AppReceiptsRouteImport } from './routes/app.receipts'
 import { Route as AppReconciliationRouteImport } from './routes/app.reconciliation'
 import { Route as AppSettingsRouteImport } from './routes/app.settings'
 import { Route as AppWhatsappRouteImport } from './routes/app.whatsapp'
@@ -93,14 +93,14 @@ const AppDashboardRoute = AppDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AppRoute,
 } as any)
-const AppReceiptsRoute = AppReceiptsRouteImport.update({
-  id: '/receipts',
-  path: '/receipts',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppHistoryRoute = AppHistoryRouteImport.update({
   id: '/history',
   path: '/history',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReceiptsRoute = AppReceiptsRouteImport.update({
+  id: '/receipts',
+  path: '/receipts',
   getParentRoute: () => AppRoute,
 } as any)
 const AppReconciliationRoute = AppReconciliationRouteImport.update({
@@ -131,8 +131,8 @@ export interface FileRoutesByFullPath {
   '/accountant/referrals': typeof AccountantReferralsRoute
   '/accountant/requests': typeof AccountantRequestsRoute
   '/app/dashboard': typeof AppDashboardRoute
-  '/app/receipts': typeof AppReceiptsRoute
   '/app/history': typeof AppHistoryRoute
+  '/app/receipts': typeof AppReceiptsRoute
   '/app/reconciliation': typeof AppReconciliationRoute
   '/app/settings': typeof AppSettingsRoute
   '/app/whatsapp': typeof AppWhatsappRoute
@@ -149,8 +149,8 @@ export interface FileRoutesByTo {
   '/accountant/referrals': typeof AccountantReferralsRoute
   '/accountant/requests': typeof AccountantRequestsRoute
   '/app/dashboard': typeof AppDashboardRoute
-  '/app/receipts': typeof AppReceiptsRoute
   '/app/history': typeof AppHistoryRoute
+  '/app/receipts': typeof AppReceiptsRoute
   '/app/reconciliation': typeof AppReconciliationRoute
   '/app/settings': typeof AppSettingsRoute
   '/app/whatsapp': typeof AppWhatsappRoute
@@ -170,8 +170,8 @@ export interface FileRoutesById {
   '/accountant/referrals': typeof AccountantReferralsRoute
   '/accountant/requests': typeof AccountantRequestsRoute
   '/app/dashboard': typeof AppDashboardRoute
-  '/app/receipts': typeof AppReceiptsRoute
   '/app/history': typeof AppHistoryRoute
+  '/app/receipts': typeof AppReceiptsRoute
   '/app/reconciliation': typeof AppReconciliationRoute
   '/app/settings': typeof AppSettingsRoute
   '/app/whatsapp': typeof AppWhatsappRoute
@@ -192,8 +192,8 @@ export interface FileRouteTypes {
     | '/accountant/referrals'
     | '/accountant/requests'
     | '/app/dashboard'
-    | '/app/receipts'
     | '/app/history'
+    | '/app/receipts'
     | '/app/reconciliation'
     | '/app/settings'
     | '/app/whatsapp'
@@ -210,6 +210,7 @@ export interface FileRouteTypes {
     | '/accountant/referrals'
     | '/accountant/requests'
     | '/app/dashboard'
+    | '/app/history'
     | '/app/receipts'
     | '/app/reconciliation'
     | '/app/settings'
@@ -229,6 +230,7 @@ export interface FileRouteTypes {
     | '/accountant/referrals'
     | '/accountant/requests'
     | '/app/dashboard'
+    | '/app/history'
     | '/app/receipts'
     | '/app/reconciliation'
     | '/app/settings'
@@ -399,8 +401,8 @@ const AccountantRouteWithChildren = AccountantRoute._addFileChildren(
 
 interface AppRouteChildren {
   AppDashboardRoute: typeof AppDashboardRoute
-  AppReceiptsRoute: typeof AppReceiptsRoute
   AppHistoryRoute: typeof AppHistoryRoute
+  AppReceiptsRoute: typeof AppReceiptsRoute
   AppReconciliationRoute: typeof AppReconciliationRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppWhatsappRoute: typeof AppWhatsappRoute
@@ -409,8 +411,8 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppDashboardRoute: AppDashboardRoute,
-  AppReceiptsRoute: AppReceiptsRoute,
   AppHistoryRoute: AppHistoryRoute,
+  AppReceiptsRoute: AppReceiptsRoute,
   AppReconciliationRoute: AppReconciliationRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppWhatsappRoute: AppWhatsappRoute,
