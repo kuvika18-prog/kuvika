@@ -15,6 +15,7 @@ import {
 export const BUSINESS_NAV = [
   { to: "/app/dashboard", label: "Visão Geral", crumb: "Painel Principal", icon: LayoutDashboard },
   { to: "/app/receipts", label: "Comprovativos", crumb: "Comprovativos", icon: FileText },
+  { to: "/app/history", label: "Histórico", crumb: "Histórico", icon: FileText },
   { to: "/app/reconciliation", label: "Conciliação Bancária", crumb: "Conciliação Bancária", icon: Landmark },
   { to: "/app/whatsapp", label: "Conexão WhatsApp", crumb: "Conexão WhatsApp", icon: MessageCircle },
   { to: "/app/settings", label: "Configurações", crumb: "Configurações", icon: Settings },
