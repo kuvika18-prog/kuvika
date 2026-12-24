@@ -99,6 +99,277 @@ create index if not exists receipts_company_email_history_idx
   on public.receipts(company_id, received_at desc)
   where source = 'email';
 
+CREATE OR REPLACE FUNCTION public.persist_email_receipt(p_company_id uuid, p_email_id text, p_attachment_id text, p_sender_email text, p_email_subject text, p_file_path text, p_file_name text, p_file_size_bytes bigint, p_received_at timestamp with time zone, p_parsed jsonb, p_audit jsonb, p_keyword_count integer)
+ RETURNS TABLE(receipt_id uuid, final_status text, quota_exceeded boolean, duplicate boolean)
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+declare
+  v_existing public.receipts%rowtype;
+  v_sub public.subscriptions%rowtype;
+  v_plan public.planos%rowtype;
+  v_bank text;
+  v_reference text;
+  v_sha text;
+  v_forensic_status text;
+  v_final_status text;
+  v_cap integer;
+  v_used integer;
+  v_quota_exceeded boolean := false;
+  v_duplicate boolean := false;
+  v_period_start timestamptz;
+  v_category_id uuid;
+  v_amount numeric;
+  v_certificate jsonb;
+  v_metadata jsonb;
+  v_receipt_id uuid;
+  v_subscription_id uuid;
+  v_quota_reason text;
+begin
+  if p_company_id is null or nullif(btrim(p_email_id),'') is null
+     or nullif(btrim(p_attachment_id),'') is null
+     or nullif(btrim(p_file_path),'') is null then
+    raise exception 'INVALID_EMAIL_RECEIPT_PERSISTENCE_PAYLOAD';
+  end if;
+
+  select r.* into v_existing
+  from public.receipts r
+  where r.company_id=p_company_id
+    and r.email_message_id=p_email_id
+    and r.email_attachment_id=p_attachment_id
+  limit 1;
+
+  if v_existing.id is not null then
+    return query select v_existing.id,v_existing.status,
+      v_existing.status='quota_exceeded',v_existing.status='duplicate';
+    return;
+  end if;
+
+  v_bank := case
+    when p_parsed->>'bank_code' in ('BAI','BFA','ATL','BIC','MCX','OUTRO') then p_parsed->>'bank_code'
+    else 'OUTRO'
+  end;
+  v_reference := nullif(btrim(p_parsed->>'reference'),'');
+  v_sha := nullif(p_audit->>'sha256','');
+  v_forensic_status := coalesce(p_audit->>'status','rejeitado');
+  v_amount := case
+    when nullif(p_parsed->>'amount','') is not null
+      and (p_parsed->>'amount')::numeric > 0 then (p_parsed->>'amount')::numeric
+    else null
+  end;
+
+  -- Serialize identical hashes and bank/reference pairs to close concurrent races.
+  if v_sha is not null then
+    perform pg_advisory_xact_lock(hashtextextended('kuvika-email-sha:'||p_company_id::text||':'||v_sha,0));
+  end if;
+  if v_reference is not null then
+    perform pg_advisory_xact_lock(hashtextextended('kuvika-email-ref:'||p_company_id::text||':'||v_bank||':'||upper(v_reference),0));
+  end if;
+
+  -- Duplicate detection is tenant-scoped.
+  select exists(
+    select 1 from public.receipts r
+    where r.company_id=p_company_id
+      and (
+        (v_sha is not null and r.file_sha256=v_sha)
+        or (v_reference is not null and r.bank_code=v_bank
+            and upper(btrim(r.reference))=upper(v_reference))
+      )
+  ) into v_duplicate;
+
+  select cei.default_email_category_id into v_category_id
+  from public.company_email_integrations cei
+  where cei.company_id=p_company_id and cei.integration_status='active';
+
+  if not v_duplicate then
+    select s.* into v_sub
+    from public.subscriptions s
+    where s.subject_type='company' and s.company_id=p_company_id
+    for update;
+
+    if v_sub.id is null then
+      v_quota_exceeded := true;
+      v_quota_reason := 'SUBSCRIPTION_NOT_FOUND';
+    else
+      v_subscription_id := v_sub.id;
+    end if;
+
+    if v_sub.id is not null and (v_sub.status not in ('trial','active')
+       or (v_sub.expires_at is not null and now()>v_sub.expires_at)) then
+      v_quota_exceeded := true;
+      v_quota_reason := 'SUBSCRIPTION_INACTIVE_OR_EXPIRED';
+    elsif v_sub.id is not null then
+      select p.* into v_plan from public.planos p where p.id=v_sub.plan_id;
+      if v_sub.status <> 'trial' and v_plan.code <> 'empresa_free_trial'
+     and v_sub.email_usage_period_start + make_interval(days=>v_sub.billing_period_days) <= now() then
+        update public.subscriptions
+        set email_receipt_usage=0,email_usage_period_start=now(),updated_at=now()
+        where id=v_sub.id;
+        v_sub.email_receipt_usage := 0;
+        v_sub.email_usage_period_start := now();
+      end if;
+
+      if v_sub.status='trial' or v_plan.code='empresa_free_trial' then
+        if v_sub.credits_expires_at is not null and now()>v_sub.credits_expires_at then
+          v_quota_exceeded := true;
+          v_quota_reason := 'FREE_TRIAL_EXPIRED';
+        end if;
+        v_cap := coalesce(v_plan.max_email_receipts,20);
+      else
+        v_cap := coalesce(v_plan.max_email_receipts,v_plan.max_receipts);
+      end if;
+      v_used := v_sub.email_receipt_usage;
+
+      if not v_quota_exceeded and v_cap is not null and v_used >= v_cap then
+        v_quota_exceeded := true;
+        v_quota_reason := case
+          when v_sub.status='trial' or v_plan.code='empresa_free_trial' then 'FREE_EMAIL_CREDITS_EXHAUSTED'
+          else 'EMAIL_MONTHLY_LIMIT_REACHED'
+        end;
+      end if;
+
+      if not v_quota_exceeded then
+        update public.subscriptions
+        set email_receipt_usage=email_receipt_usage+1,updated_at=now()
+        where id=v_sub.id;
+        v_period_start := v_sub.email_usage_period_start;
+      end if;
+    end if;
+  end if;
+
+  v_final_status := case
+    when v_duplicate then 'duplicate'
+    when v_quota_exceeded then 'quota_exceeded'
+    when v_forensic_status='aprovado' then 'confirmado'
+    when v_forensic_status='fraude' then 'fraude'
+    when v_forensic_status='rejeitado' then 'rejeitado'
+    when v_forensic_status='verificacao_bancaria' then 'em_analise'
+    else 'suspeito'
+  end;
+
+  v_certificate := coalesce(p_audit->'certificate','{}'::jsonb);
+  if v_duplicate then
+    v_certificate := jsonb_set(
+      v_certificate,'{warnings}',
+      coalesce(v_certificate->'warnings','[]'::jsonb) || jsonb_build_array('Duplicidade bancária ou documental detectada no momento da gravação.'),
+      true
+    );
+  elsif v_quota_exceeded then
+    v_certificate := jsonb_set(
+      v_certificate,'{warnings}',
+      coalesce(v_certificate->'warnings','[]'::jsonb) || jsonb_build_array('Auditoria preservada; validação pendente por limite ou estado da subscrição de e-mail.'),
+      true
+    );
+  end if;
+
+  v_metadata := jsonb_build_object(
+    'producer',p_audit#>>'{metadata,producer}',
+    'creator',p_audit#>>'{metadata,creator}',
+    'author',p_audit#>>'{metadata,author}',
+    'creation_date',p_audit#>>'{metadata,creationDate}',
+    'modification_date',p_audit#>>'{metadata,modificationDate}',
+    'keyword_count',coalesce(p_keyword_count,0),
+    'email_sender',lower(nullif(btrim(p_sender_email),'')),
+    'email_subject',left(p_email_subject,998),
+    'email_id',p_email_id,
+    'email_attachment_id',p_attachment_id,
+    'forensic_status',v_forensic_status,
+    'quota_reason',v_quota_reason,
+    'automatic_decision',jsonb_build_object(
+      'status',v_final_status,
+      'forensic_status',v_forensic_status,
+      'score',nullif(p_audit->>'score','')::integer,
+      'decided_at',now()
+    )
+  );
+
+  insert into public.receipts(
+    company_id,source,customer_name,bank_code,source_bank_code,destination_bank_code,
+    payment_method,reference,amount,currency_code,transaction_at,received_at,
+    status,reconciliation_status,file_path,file_name,mime_type,file_sha256,
+    fraud_score,score_autenticidade,sinais_auditoria,template_banco,
+    certificado_auditoria,metadata_analysis,parser_name,category_id,
+    email_message_id,email_attachment_id,sender_email,email_subject,file_size_bytes,
+    destination_iban,destination_phone,beneficiary_name,receipt_payer_name,
+    originator_name,originator_phone,auto_approved,rejection_reason
+  ) values (
+    p_company_id,'email',
+    coalesce(nullif(p_parsed->>'receipt_payer_name',''),lower(nullif(btrim(p_sender_email),''))),
+    v_bank,
+    nullif(p_parsed->>'source_bank_code',''),
+    nullif(p_parsed->>'destination_bank_code',''),
+    case when p_parsed->>'payment_method' in ('transferencia','multicaixa_express','deposito','outro')
+      then p_parsed->>'payment_method' else 'outro' end,
+    v_reference,v_amount,'AOA',nullif(p_parsed->>'transaction_at','')::timestamptz,
+    coalesce(p_received_at,now()),v_final_status,
+    case when v_final_status in ('confirmado','em_analise') then 'awaiting_statement' else 'por_conciliar' end,
+    p_file_path,left(coalesce(p_file_name,'comprovativo.pdf'),255),'application/pdf',
+    v_sha,nullif(p_audit->>'score','')::integer,nullif(p_audit->>'score','')::integer,
+    coalesce(v_certificate->'signals','[]'::jsonb),v_bank,v_certificate,v_metadata,
+    'kuvika-angola-bank-parser-v3',v_category_id,
+    p_email_id,p_attachment_id,lower(nullif(btrim(p_sender_email),'')),left(p_email_subject,998),
+    p_file_size_bytes,
+    nullif(p_parsed->>'destination_iban',''),
+    nullif(p_parsed->>'destination_phone',''),
+    nullif(p_parsed->>'beneficiary_name',''),
+    nullif(p_parsed->>'receipt_payer_name',''),
+    nullif(p_parsed->>'originator_name',''),
+    nullif(p_parsed->>'originator_phone',''),
+    v_final_status='confirmado',
+    case when v_duplicate then 'Referência bancária ou documento já registado.'
+      when v_quota_exceeded then 'PDF preservado; validação aguarda disponibilidade de quota ou subscrição activa.'
+      when v_final_status in ('fraude','rejeitado') then left(coalesce(v_certificate->'warnings'->>0,'Reprovado pelo motor forense.'),1000)
+      else null end
+  )
+  returning id into v_receipt_id;
+
+  insert into private.email_validation_events(
+    company_id,subscription_id,email_id,attachment_id,state,usage_period_start,receipt_id
+  ) values (
+    p_company_id,v_subscription_id,p_email_id,p_attachment_id,
+    case when v_duplicate then 'duplicate' when v_quota_exceeded then 'quota_exceeded' else 'consumed' end,
+    v_period_start,v_receipt_id
+  )
+  on conflict(company_id,email_id,attachment_id) do update
+    set state=excluded.state,receipt_id=excluded.receipt_id,updated_at=now();
+
+  insert into public.audit_logs(company_id,event_type,entity_type,entity_id,description,metadata)
+  values(
+    p_company_id,
+    case when v_final_status='duplicate' then 'receipt_duplicate'
+      when v_final_status='quota_exceeded' then 'receipt_quota_exceeded'
+      when v_final_status='confirmado' then 'receipt_approved'
+      when v_final_status='fraude' then 'receipt_fraud_detected'
+      when v_final_status='rejeitado' then 'receipt_rejected'
+      else 'receipt_review_required' end,
+    'receipt',v_receipt_id,
+    case when v_final_status='duplicate' then 'Comprovativo recebido por e-mail identificado como duplicado.'
+      when v_final_status='quota_exceeded' then 'Comprovativo recebido por e-mail preservado; validação aguarda quota/subscrição.'
+      when v_final_status='confirmado' then 'Comprovativo recebido por e-mail validado pelo motor forense.'
+      when v_final_status='fraude' then 'Comprovativo recebido por e-mail bloqueado por veto forense.'
+      when v_final_status='rejeitado' then 'Comprovativo recebido por e-mail rejeitado pelo motor forense.'
+      else 'Comprovativo recebido por e-mail encaminhado para revisão.' end,
+    jsonb_build_object('source','email','email_id',p_email_id,'attachment_id',p_attachment_id,
+      'status',v_final_status,'forensic_status',v_forensic_status,'sha256',v_sha)
+  );
+
+  select r.status into v_final_status
+  from public.receipts r where r.id = v_receipt_id;
+
+  if v_final_status = 'suspeito' then
+    update public.audit_logs
+    set event_type = 'receipt_review_required',
+        description = 'Comprovativo recebido por e-mail encaminhado para revisão devido à data da operação.',
+        metadata = jsonb_set(coalesce(metadata,'{}'::jsonb), '{status}', to_jsonb(v_final_status), true)
+    where entity_type = 'receipt' and entity_id = v_receipt_id
+      and event_type = 'receipt_approved';
+  end if;
+
+  return query select v_receipt_id,v_final_status,v_quota_exceeded,v_duplicate;
+end;
+$function$
+
+
 commit;
 
       then current_setting('app.receipt_max_age_days', true)::integer
