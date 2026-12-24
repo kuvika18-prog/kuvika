@@ -54,9 +54,8 @@ security definer
 set search_path = ''
 as $$
 begin
-  if new.inbound_email_alias is null or btrim(new.inbound_email_alias) = '' then
-    new.inbound_email_alias := public.generate_unique_company_alias(new.trade_name);
-  end if;
+  -- Ignore any client-supplied alias; the database owns initial allocation.
+  new.inbound_email_alias := public.generate_unique_company_alias(new.trade_name);
   return new;
 end;
 $$;
@@ -125,13 +124,8 @@ create trigger companies_sync_inbound_email_address
 after update of inbound_email_alias on public.companies
 for each row execute function private.sync_company_inbound_email_address();
 
-update public.company_email_integrations i
-   set inbound_email_address = c.inbound_email_alias || '@docs.kuvika.online',
-       updated_at = now()
-  from public.companies c
- where c.id = i.company_id
-   and c.inbound_email_alias is not null
-   and i.inbound_email_address is distinct from c.inbound_email_alias || '@docs.kuvika.online';
+-- Existing integration addresses are intentionally left unchanged until the alias-aware
+-- worker is deployed. This preserves legacy routing during the rolling deployment.
 
 create or replace function public.customize_inbound_email_alias(
   p_company_id uuid,
