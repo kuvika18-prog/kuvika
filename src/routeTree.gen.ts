@@ -133,7 +133,6 @@ export interface FileRoutesByFullPath {
   '/app/dashboard': typeof AppDashboardRoute
   '/app/receipts': typeof AppReceiptsRoute
   '/app/history': typeof AppHistoryRoute
-  '/app/history': typeof AppHistoryRoute
   '/app/reconciliation': typeof AppReconciliationRoute
   '/app/settings': typeof AppSettingsRoute
   '/app/whatsapp': typeof AppWhatsappRoute
@@ -151,6 +150,7 @@ export interface FileRoutesByTo {
   '/accountant/requests': typeof AccountantRequestsRoute
   '/app/dashboard': typeof AppDashboardRoute
   '/app/receipts': typeof AppReceiptsRoute
+  '/app/history': typeof AppHistoryRoute
   '/app/reconciliation': typeof AppReconciliationRoute
   '/app/settings': typeof AppSettingsRoute
   '/app/whatsapp': typeof AppWhatsappRoute
@@ -171,6 +171,7 @@ export interface FileRoutesById {
   '/accountant/requests': typeof AccountantRequestsRoute
   '/app/dashboard': typeof AppDashboardRoute
   '/app/receipts': typeof AppReceiptsRoute
+  '/app/history': typeof AppHistoryRoute
   '/app/reconciliation': typeof AppReconciliationRoute
   '/app/settings': typeof AppSettingsRoute
   '/app/whatsapp': typeof AppWhatsappRoute
