@@ -24,26 +24,24 @@ security definer
 set search_path = ''
 as $function$
 declare
-  v_max_age_days integer;
+  v_max_age_days integer := 7;
   v_operation_date date;
   v_date_reason text := 'Comprovativo com data fora do prazo permitido';
   v_reasons text[];
   v_certificate jsonb;
 begin
-  if new.source <> 'email' then
-    return new;
-  end if;
+  if new.source <> 'email' then return new; end if;
   new.source_channel := 'email';
 
-  v_max_age_days := case
-    when coalesce(current_setting('app.receipt_max_age_days', true), '') ~ '^[0-9]+
-  if v_max_age_days < 1 or v_max_age_days > 3650 then
+  begin
+    v_max_age_days := current_setting('app.receipt_max_age_days', true)::integer;
+  exception when others then
     v_max_age_days := 7;
-  end if;
+  end;
+  if v_max_age_days < 1 or v_max_age_days > 3650 then v_max_age_days := 7; end if;
 
   v_operation_date := coalesce(new.operation_date, new.transaction_at::date);
   new.operation_date := v_operation_date;
-
   v_certificate := coalesce(new.certificado_auditoria, '{}'::jsonb);
   v_reasons := coalesce(new.reasons, '{}'::text[]);
 
@@ -52,35 +50,33 @@ begin
   from (
     select unnest(v_reasons) as value
     union all
-    select jsonb_array_elements_text(case when jsonb_typeof(v_certificate->'warnings') = 'array' then v_certificate->'warnings' else '[]'::jsonb end)
+    select jsonb_array_elements_text(
+      case when jsonb_typeof(v_certificate->'warnings')='array'
+        then v_certificate->'warnings' else '[]'::jsonb end)
     union all
-    select jsonb_array_elements_text(case when jsonb_typeof(v_certificate->'reasons') = 'array' then v_certificate->'reasons' else '[]'::jsonb end)
+    select jsonb_array_elements_text(
+      case when jsonb_typeof(v_certificate->'reasons')='array'
+        then v_certificate->'reasons' else '[]'::jsonb end)
     union all
-    select jsonb_array_elements_text(case when jsonb_typeof(v_certificate->'findings') = 'array' then v_certificate->'findings' else '[]'::jsonb end)
-  ) reasons_union;
+    select jsonb_array_elements_text(
+      case when jsonb_typeof(v_certificate->'findings')='array'
+        then v_certificate->'findings' else '[]'::jsonb end)
+  ) reason_rows;
 
   if v_operation_date is not null
      and (v_operation_date < (coalesce(new.received_at, now())::date - v_max_age_days)
        or v_operation_date > (coalesce(new.received_at, now())::date + 1)) then
-    if new.status not in ('fraude','rejeitado','rejected') then
-      new.status := 'suspeito';
-    end if;
-    if not (v_date_reason = any(v_reasons)) then
-      v_reasons := array_append(v_reasons, v_date_reason);
-    end if;
+    if new.status not in ('fraude','rejeitado','rejected') then new.status := 'suspeito'; end if;
+    if not (v_date_reason = any(v_reasons)) then v_reasons := array_append(v_reasons, v_date_reason); end if;
     v_certificate := jsonb_set(
-      v_certificate,
-      '{warnings}',
-      coalesce(v_certificate->'warnings','[]'::jsonb) || jsonb_build_array(v_date_reason),
-      true
+      v_certificate, '{warnings}',
+      coalesce(v_certificate->'warnings','[]'::jsonb) || jsonb_build_array(v_date_reason), true
     );
     new.certificado_auditoria := v_certificate;
     new.auto_approved := false;
     new.metadata_analysis := jsonb_set(
       coalesce(new.metadata_analysis,'{}'::jsonb),
-      '{automatic_decision,status}',
-      to_jsonb(new.status),
-      true
+      '{automatic_decision,status}', to_jsonb(new.status), true
     );
   end if;
 
@@ -97,7 +93,7 @@ for each row execute function private.apply_email_receipt_date_policy();
 
 create index if not exists receipts_company_email_history_idx
   on public.receipts(company_id, received_at desc)
-  where source = 'email';
+  where source='email';
 
 CREATE OR REPLACE FUNCTION public.persist_email_receipt(p_company_id uuid, p_email_id text, p_attachment_id text, p_sender_email text, p_email_subject text, p_file_path text, p_file_name text, p_file_size_bytes bigint, p_received_at timestamp with time zone, p_parsed jsonb, p_audit jsonb, p_keyword_count integer)
  RETURNS TABLE(receipt_id uuid, final_status text, quota_exceeded boolean, duplicate boolean)
@@ -353,91 +349,17 @@ begin
       'status',v_final_status,'forensic_status',v_forensic_status,'sha256',v_sha)
   );
 
-  select r.status into v_final_status
-  from public.receipts r where r.id = v_receipt_id;
-
+  select r.status into v_final_status from public.receipts r where r.id = v_receipt_id;
   if v_final_status = 'suspeito' then
     update public.audit_logs
-    set event_type = 'receipt_review_required',
-        description = 'Comprovativo recebido por e-mail encaminhado para revisão devido à data da operação.',
-        metadata = jsonb_set(coalesce(metadata,'{}'::jsonb), '{status}', to_jsonb(v_final_status), true)
-    where entity_type = 'receipt' and entity_id = v_receipt_id
-      and event_type = 'receipt_approved';
+    set event_type='receipt_review_required',
+        description='Comprovativo recebido por e-mail encaminhado para revisão devido à data da operação.',
+        metadata=jsonb_set(coalesce(metadata,'{}'::jsonb), '{status}', to_jsonb(v_final_status), true)
+    where entity_type='receipt' and entity_id=v_receipt_id and event_type='receipt_approved';
   end if;
-
   return query select v_receipt_id,v_final_status,v_quota_exceeded,v_duplicate;
 end;
 $function$
-
-
-commit;
-
-      then current_setting('app.receipt_max_age_days', true)::integer
-    else 7
-  end;
-  if v_max_age_days < 1 or v_max_age_days > 3650 then
-    v_max_age_days := 7;
-  end if;
-
-  v_operation_date := coalesce(new.operation_date, new.transaction_at::date);
-  new.operation_date := v_operation_date;
-
-  v_certificate := coalesce(new.certificado_auditoria, '{}'::jsonb);
-  v_reasons := coalesce(new.reasons, '{}'::text[]);
-
-  select coalesce(array_agg(distinct value), '{}'::text[])
-    into v_reasons
-  from (
-    select unnest(v_reasons) as value
-    union all
-    select jsonb_array_elements_text(v_certificate->'warnings')
-      where jsonb_typeof(v_certificate->'warnings') = 'array'
-    union all
-    select jsonb_array_elements_text(v_certificate->'reasons')
-      where jsonb_typeof(v_certificate->'reasons') = 'array'
-    union all
-    select jsonb_array_elements_text(v_certificate->'findings')
-      where jsonb_typeof(v_certificate->'findings') = 'array'
-  ) reasons_union;
-
-  if v_operation_date is not null
-     and (v_operation_date < (coalesce(new.received_at, now())::date - v_max_age_days)
-       or v_operation_date > (coalesce(new.received_at, now())::date + 1)) then
-    if new.status not in ('fraude','rejeitado','rejected') then
-      new.status := 'suspeito';
-    end if;
-    if not (v_date_reason = any(v_reasons)) then
-      v_reasons := array_append(v_reasons, v_date_reason);
-    end if;
-    v_certificate := jsonb_set(
-      v_certificate,
-      '{warnings}',
-      coalesce(v_certificate->'warnings','[]'::jsonb) || jsonb_build_array(v_date_reason),
-      true
-    );
-    new.certificado_auditoria := v_certificate;
-    new.auto_approved := false;
-    new.metadata_analysis := jsonb_set(
-      coalesce(new.metadata_analysis,'{}'::jsonb),
-      '{automatic_decision,status}',
-      to_jsonb(new.status),
-      true
-    );
-  end if;
-
-  new.reasons := v_reasons;
-  return new;
-end;
-$function$;
-
-drop trigger if exists trg_apply_email_receipt_date_policy on public.receipts;
-create trigger trg_apply_email_receipt_date_policy
-before insert or update of source, status, transaction_at, received_at, operation_date, reasons
-on public.receipts
-for each row execute function private.apply_email_receipt_date_policy();
-
-create index if not exists receipts_company_email_history_idx
-  on public.receipts(company_id, received_at desc)
-  where source = 'email';
+;
 
 commit;
