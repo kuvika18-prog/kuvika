@@ -12,14 +12,14 @@ security definer
 set search_path = ''
 as $function$
 declare
-  v_event text := p_payload->>'event';
+  v_event text := lower(p_payload->>'event');
   v_data jsonb := coalesce(p_payload->'data','{}'::jsonb);
-  v_sale text := v_data->>'saleId';
-  v_product text := v_data#>>'{product,id}';
-  v_email text := lower(coalesce(v_data#>>'{buyer,email}',''));
-  v_amount numeric := nullif(v_data#>>'{product,price}','')::numeric;
-  v_currency text := upper(coalesce(v_data#>>'{product,currency}','AOA'));
-  v_timestamp timestamptz := nullif(p_payload->>'timestamp','')::timestamptz;
+  v_sale text := nullif(btrim(v_data->>'saleId'),'');
+  v_product text := nullif(btrim(v_data#>>'{product,id}'),'');
+  v_email text := lower(btrim(coalesce(v_data#>>'{buyer,email}','')));
+  v_amount numeric;
+  v_currency text := upper(btrim(coalesce(v_data#>>'{product,currency}','AOA')));
+  v_timestamp timestamptz;
   v_plan public.planos%rowtype;
   v_company public.companies%rowtype;
   v_profile public.profiles%rowtype;
@@ -29,6 +29,17 @@ declare
   v_matches integer := 0;
   v_company_matches integer := 0;
 begin
+  begin
+    v_amount := nullif(v_data#>>'{product,price}','')::numeric;
+  exception when others then
+    v_amount := null;
+  end;
+  begin
+    v_timestamp := nullif(p_payload->>'timestamp','')::timestamptz;
+  exception when others then
+    v_timestamp := null;
+  end;
+
   if v_event not in ('sale.pending','sale.approved','sale.cancelled')
      or nullif(v_sale,'') is null then
     raise exception 'INVALID_KURSINHA_PAYLOAD';
@@ -69,7 +80,10 @@ begin
       where cancelled.gateway_provider='kursinha'
         and cancelled.external_sale_id=v_sale
         and cancelled.event_type='sale.cancelled'
-        and (cancelled.event_timestamp is null or v_timestamp is null or cancelled.event_timestamp>=v_timestamp)
+        and cancelled.status='cancelled'
+        and cancelled.event_timestamp is not null
+        and v_timestamp is not null
+        and cancelled.event_timestamp>=v_timestamp
     ) then
       update public.billing_transactions
       set status='cancelled',processed_at=now(),updated_at=now()
@@ -245,6 +259,14 @@ begin
 
       return jsonb_build_object('ok',true,'activated',true,'accountant_user_id',v_profile.id,'plan_code',v_plan.code);
     end if;
+  end if;
+
+  -- Without a trusted event timestamp, a cancellation cannot safely be ordered.
+  if v_timestamp is null then
+    update public.billing_transactions
+    set status='unmatched',processed_at=now(),updated_at=now()
+    where id=v_event_tx_id;
+    return jsonb_build_object('ok',true,'cancelled',false,'reason','MISSING_EVENT_TIMESTAMP','sale_id',v_sale);
   end if;
 
   -- Cancellation events affect only the subscription that received the matching sale.
