@@ -52,10 +52,14 @@ export const RECEIPT_STATUS: Record<ReceiptStatus | "aprovado", { label: string;
   fraude: { label: "Fraude Detetada", tone: "danger", icon: ShieldAlert },
   pendente: { label: "Pendente", tone: "neutral", icon: Clock },
   rejeitado: { label: "Rejeitado", tone: "danger", icon: X },
+  duplicate: { label: "Duplicado", tone: "neutral", icon: HelpCircle },
 };
 
+const UNKNOWN_RECEIPT_STATUS = { label: "Estado não reconhecido", tone: "neutral" as Tone, icon: HelpCircle };
+const UNKNOWN_RECONCILIATION_STATUS = { label: "Estado não reconhecido", tone: "neutral" as Tone, icon: HelpCircle };
+
 export function ReceiptStatusBadge({ status }: { status: ReceiptStatus }) {
-  const s = RECEIPT_STATUS[status];
+  const s = RECEIPT_STATUS[status] ?? UNKNOWN_RECEIPT_STATUS;
   return (
     <ToneBadge tone={s.tone} icon={s.icon}>
       {s.label}
@@ -76,7 +80,7 @@ export const RECONCILIATION_STATUS: Record<
 };
 
 export function ReconciliationStatusBadge({ status }: { status: ReconciliationStatus }) {
-  const s = RECONCILIATION_STATUS[status];
+  const s = RECONCILIATION_STATUS[status] ?? UNKNOWN_RECONCILIATION_STATUS;
   return (
     <ToneBadge tone={s.tone} icon={s.icon}>
       {s.label}
