@@ -149,7 +149,7 @@ function WhatsAppPage() {
           <p className="mt-5 text-2xl font-semibold tabular-nums">{current?.phoneNumber || connection.phoneNumber || "Número ainda não ligado"}</p>
           <p className="mt-2 text-sm text-muted-foreground">Última atividade: {current?.lastActivityAt ? new Date(current.lastActivityAt).toLocaleString("pt-AO") : "Sem registo"}</p>
           {session.isError && <p className="mt-3 text-sm text-destructive">{session.error instanceof Error ? session.error.message : "Falha de comunicação com o motor."}</p>}
-          <Button className="mt-5 w-full" variant="outline" disabled={!current || current.status === "desconectado" || requesting} onClick={() => void disconnect()}>Desconectar sessão</Button>
+          <Button className="mt-5 w-full" variant="outline" disabled={!company?.id || requesting || (current?.status === "desconectado" && !session.isLoading && !session.isError)} onClick={() => void disconnect()}>Desconectar WhatsApp</Button>
         </div>
         <div className="rounded-xl border p-5">
           <h3 className="font-semibold">Escolha o método de conexão</h3>
