@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import pdfParse from "npm:pdf-parse@1.1.1";
 import { Buffer } from "node:buffer";
+import { classifyExtractedPdfText, type TriageResult } from "../_shared/document-triage.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -10,6 +11,11 @@ const RESEND_WEBHOOK_SECRET = Deno.env.get("RESEND_WEBHOOK_SECRET") ?? "";
 const BUCKET = "kuvika-receipts";
 const MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024;
 const MAX_PDF_ATTACHMENTS = 20;
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 const SIGNATURE_TOLERANCE_SECONDS = 300;
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !RESEND_API_KEY) {
@@ -146,60 +152,21 @@ async function updateAttachmentFailure(
 }
 
 
-type TriageClassification = "PAYMENT_PROOF" | "NON_FINANCIAL_DOCUMENT" | "INCONCLUSIVE_DOCUMENT";
-
-function normalizeDocumentText(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
-}
-
-function classifyExtractedPdfText(textValue: string): { classification: TriageClassification; reason: string } {
-  const text = normalizeDocumentText(textValue ?? "");
-  const commercial = [
-    /FATURA\s+PROFORMA/, /\bPROFORMA\b/, /\bORCAMENTO\b/,
-    /\bCOTACAO\b/, /\bCONTRATO\b/, /\bCATALOGO\b/,
-    /NOTA\s+DE\s+ENCOMENDA/, /\bCURRICULUM\b/,
-  ].some((pattern) => pattern.test(text));
-  const bankAnchor = [
-    /\bBAI\b|BANCO ANGOLANO DE INVESTIMENTOS/,
-    /\bBFA\b|BANCO DE FOMENTO ANGOLA/,
-    /BANCO MILLENNIUM ATLANTICO|BANCO ATLANTICO|\bATLANTICO\b/,
-    /\bBIC\b|BANCO BIC/, /BANCO SOL/, /STANDARD BANK/,
-    /\bBNI\b|BANCO DE NEGOCIOS INTERNACIONAIS/,
-    /BANCO KEVE|\bKEVE\b/, /\bEMIS\b|MULTICAIXA|\bMCX\b/,
-  ].some((pattern) => pattern.test(text));
-  const multicaixaAnchor = /\bEMIS\b|MULTICAIXA|\bMCX\b/.test(text);
-  const hasAngolaIban = /\bAO06(?:[\s.-]?\d){21}\b/.test(text);
-  const hasAmount = /\b(MONTANTE|VALOR\s+(?:DA\s+)?TRANSFERENCIA|VALOR\s+PAGO|TOTAL\s+TRANSFERIDO)\b[^\r\n]{0,35}\d[\d.,\s]*(?:KZ|AKZ|AOA)?/.test(text)
-    || /\b\d[\d.,\s]*\s?(?:KZ|AKZ|AOA)\b/.test(text);
-  const hasDateTime = /\bDATA\b[^\r\n]{0,30}\b\d{2}[/-]\d{2}[/-]\d{4}\s+\d{2}:\d{2}(?::\d{2})?\b/.test(text)
-    || /\b\d{4}-\d{2}-\d{2}[ T]+\d{2}:\d{2}(?::\d{2})?\b/.test(text);
-  const hasReference = /\b(?:N(?:UMERO|[ºO.]?)\s*(?:(?:DA|DE)\s*)?(?:OPERACAO|TRANSACAO)|ID\s*(?:(?:DA|DE)\s*)?(?:OPERACAO|TRANSACAO)|REFERENCIA|TRANSACAO|CODIGO\s*(?:(?:DA|DE)\s*)?OPERACAO)\b\s*[:#-]?\s*[A-Z0-9-]{5,}/.test(text)
-    || /\b(?:TRX|TXN)[- ]?[A-Z0-9-]{6,}/.test(text);
-  const hasMobileDestination = multicaixaAnchor
-    && /\b(?:TELEMOVEL|TELEFONE|DESTINATARIO|BENEFICIARIO)\b[^\r\n]{0,35}9\d(?:[\s.-]?\d){7}\b/.test(text);
-
-  if (text.trim().length < 20) {
-    return { classification: "INCONCLUSIVE_DOCUMENT", reason: "PDF sem camada de texto suficiente; pode ser digitalização ou imagem." };
-  }
-  if (commercial) {
-    return { classification: "NON_FINANCIAL_DOCUMENT", reason: "Documento comercial/administrativo, não identificado como comprovativo de liquidação." };
-  }
-  if (!bankAnchor) {
-    return { classification: "NON_FINANCIAL_DOCUMENT", reason: "Não foram encontradas âncoras de instituição financeira ou rede de pagamento." };
-  }
-  if (hasAmount && hasDateTime && hasReference && (hasAngolaIban || hasMobileDestination)) {
-    return { classification: "PAYMENT_PROOF", reason: "Instituição financeira e estrutura mínima de liquidação identificadas." };
-  }
-  return { classification: "INCONCLUSIVE_DOCUMENT", reason: "Há referências bancárias, mas faltam dados estruturais suficientes para confirmar um comprovativo." };
-}
-
-async function classifyPdfBeforeStorage(bytes: Uint8Array): Promise<{ classification: TriageClassification; reason: string }> {
+async function classifyPdfBeforeStorage(
+  bytes: Uint8Array,
+  fileName = "",
+  subject = "",
+): Promise<TriageResult> {
   if (bytes.length < 5 || new TextDecoder().decode(bytes.slice(0, 5)) !== "%PDF-") {
-    return { classification: "INCONCLUSIVE_DOCUMENT", reason: "O ficheiro não tem uma assinatura PDF válida." };
+    return {
+      classification: "INCONCLUSIVE_DOCUMENT",
+      reason: "O ficheiro não tem uma assinatura PDF válida.",
+      anchors: [],
+    };
   }
   try {
     const parsed = await pdfParse(Buffer.from(bytes));
-    return classifyExtractedPdfText(parsed.text ?? "");
+    return classifyExtractedPdfText(parsed.text ?? "", fileName, subject);
   } catch (error) {
     const message = error instanceof Error ? error.message : "PDF extraction failed";
     return {
@@ -207,10 +174,10 @@ async function classifyPdfBeforeStorage(bytes: Uint8Array): Promise<{ classifica
       reason: /password|encrypted|encryption/i.test(message)
         ? "PDF protegido por palavra-passe."
         : "PDF corrompido ou impossível de extrair.",
+      anchors: [],
     };
   }
 }
-
 
 function decodeHtmlEntities(value: string): string {
   return value
@@ -461,8 +428,9 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
       }
 
       // Classify from memory before touching permanent Storage.
-      const triage = await classifyPdfBeforeStorage(bytes);
-      if (triage.classification === "NON_FINANCIAL_DOCUMENT" || triage.classification === "INCONCLUSIVE_DOCUMENT") {
+      const fileSha256 = await sha256Hex(bytes);
+      const triage = await classifyPdfBeforeStorage(bytes, filename, event.data?.subject ?? "");
+      if (triage.classification !== "PAYMENT_PROOF") {
         const triageStatus = triage.classification === "NON_FINANCIAL_DOCUMENT"
           ? "ignored_non_financial"
           : "inconclusive";
@@ -476,6 +444,10 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
           file_path: null,
           processing_status: triageStatus,
           last_error: triage.classification === "INCONCLUSIVE_DOCUMENT" ? triage.reason.slice(0, 1000) : null,
+          triage_classification: triage.classification,
+          triage_reason: triage.reason,
+          triage_anchors: triage.anchors,
+          file_sha256: fileSha256,
           updated_at: new Date().toISOString(),
         }, { onConflict: "email_id,attachment_id" });
         if (triageUpsertError) throw new Error(`Could not persist PDF triage result: ${triageUpsertError.message}`);
@@ -502,6 +474,10 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
         file_path: storagePath,
         processing_status: "ingesting",
         last_error: null,
+        triage_classification: triage.classification,
+        triage_reason: triage.reason,
+        triage_anchors: triage.anchors,
+        file_sha256: fileSha256,
         updated_at: new Date().toISOString(),
       }, { onConflict: "email_id,attachment_id" });
       if (attachmentUpsertError) throw new Error(`Could not persist attachment metadata: ${attachmentUpsertError.message}`);
