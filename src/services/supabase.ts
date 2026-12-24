@@ -395,7 +395,7 @@ export const supabaseDashboardService: DashboardService = {
       confirmedToday,
       confirmedTrend: "Comprovativos aprovados · hoje",
       validated24h: rows.filter((r: any) => r.status === "confirmado" || r.status === "aprovado").length,
-      fraudsBlocked: rows.filter((r: any) => r.status === "fraude").length,
+      fraudsBlocked: rows.filter((r: any) => ["fraude", "rejeitado"].includes(r.status)).length,
       suspiciousReceipts: rows.filter((r: any) => ["suspeito", "em_analise", "revisao_manual", "talao_antigo"].includes(r.status)).length,
       pendingStatement: count ?? 0,
     };
@@ -410,7 +410,7 @@ export const supabaseDashboardService: DashboardService = {
     if (error) throw error;
     return (data ?? []).map((row: any) => ({
       id: row.id,
-      kind: row.event_type?.includes("fraud") ? "fraude"
+      kind: row.event_type?.includes("fraud") || row.event_type?.includes("receipt_rejected") ? "fraude"
         : row.event_type?.includes("receipt") ? "whatsapp"
         : row.event_type?.includes("reconcil") ? "conciliado" : "validado",
       title: row.event_type ?? "Atividade",
