@@ -302,15 +302,18 @@ async function handleReceivedEmail(request: Request): Promise<Response> {
   if (aliasIntegrationError) throw new Error(`Company alias integration lookup failed: ${aliasIntegrationError.message}`);
 
   // Priority 2: keep exact legacy UUID recipient lookup during the compatibility window.
-  const legacyRecipients = recipients.filter((address) =>
-    /^receber-[0-9a-f]{32}@docs\.kuvika\.online$/.test(address)
-  );
-  const { data: legacyIntegrations, error: legacyError } = legacyRecipients.length
+  const legacyCompanyIds = recipients
+    .filter((address) => /^receber-[0-9a-f]{32}@docs\.kuvika\.online$/.test(address))
+    .map((address) => {
+      const hex = address.slice("receber-".length, address.indexOf("@"));
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    });
+  const { data: legacyIntegrations, error: legacyError } = legacyCompanyIds.length
     ? await supabase.from("company_email_integrations")
         .select("company_id,inbound_email_address,integration_status")
-        .in("inbound_email_address", legacyRecipients)
+        .in("company_id", legacyCompanyIds)
     : { data: [], error: null };
-  if (legacyError) throw new Error(`Legacy company email lookup failed: ${legacyError.message}`);
+  if (legacyError) throw new Error(`Legacy company lookup failed: ${legacyError.message}`);
 
   const integrations = aliasCompanyIds.length ? (aliasIntegrations ?? []) : (legacyIntegrations ?? []);
   const matchedCompanies = [...new Set(integrations.map((row) => row.company_id as string))];
