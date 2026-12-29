@@ -38,7 +38,7 @@ export interface CompanyMember {
 
 export type BankCode = "BAI" | "BFA" | "ATL" | "BIC" | "MCX" | "OUTRO";
 export type PaymentMethod = "transferencia" | "multicaixa_express" | "deposito" | "outro";
-export type ReceiptStatus = "confirmado" | "suspeito" | "fraude" | "pendente" | "rejeitado";
+export type ReceiptStatus = "confirmado" | "suspeito" | "fraude" | "pendente" | "rejeitado" | "duplicate";
 export type CheckState = "ok" | "atencao" | "alerta" | "pendente";
 
 export interface AuditCheck {
@@ -89,6 +89,9 @@ export interface Receipt {
   receivedAt: string;
   customerName: string;
   customerPhone: string;
+  beneficiaryName: string | null;
+  receiptPayerName: string | null;
+  whatsappSenderName: string | null;
   bank: BankCode;
   channel: string;
   method: PaymentMethod;
@@ -100,10 +103,19 @@ export interface Receipt {
   filePath: string | null;
   mimeType: string | null;
   analysis: FraudAnalysis;
-  auditStatus?: "aprovado" | "fraude" | "revisao_manual" | "talao_antigo" | null;
+  auditStatus?: "aprovado" | "fraude" | "rejeitado" | "revisao_manual" | "talao_antigo" | null;
   auditSignals?: AuditSignal[];
   auditFeedback?: AuditFeedback | null;
   reconciliationStatus?: ReconciliationStatus;
+  categoryId?: string | null;
+  paymentNature?: "produto" | "servico" | "outro" | null;
+  isOrganization?: boolean;
+  awaitingClassification?: boolean;
+  sourceBankCode?: string | null;
+  destinationBankCode?: string | null;
+  compensationStatus?: "unknown" | "not_applicable" | "pending_compensation" | "settled";
+  estimatedSettlementFrom?: string | null;
+  estimatedSettlementUntil?: string | null;
 }
 
 export interface BankTransaction {
@@ -126,6 +138,7 @@ export interface BankStatement {
 
 export type ReconciliationStatus =
   | "por_conciliar"
+  | "awaiting_statement"
   | "conciliado"
   | "parcial"
   | "nao_encontrado"
