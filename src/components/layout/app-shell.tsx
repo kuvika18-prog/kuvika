@@ -161,7 +161,9 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
             <SidebarMenu className="gap-1">
               {items.map((item) => {
                 const section = "section" in item ? item.section : undefined;
-                const active = portal === "contabilista" ? accountantSection === section : pathname.startsWith(item.to);
+                const active = portal === "contabilista"
+                  ? section ? accountantSection === section : pathname === item.to || pathname.startsWith(item.to + "/")
+                  : pathname.startsWith(item.to);
                 return (
                   <SidebarMenuItem key={section ?? item.to}>
                     <SidebarMenuButton
@@ -224,6 +226,7 @@ function Topbar({ portal, user, companyId }: { portal: PortalRole; user: User; c
   const items = portal === "empresa" ? BUSINESS_NAV : ACCOUNTANT_NAV;
   const current = portal === "contabilista"
     ? ACCOUNTANT_NAV.find((item) => item.section === accountantSection)
+      ?? ACCOUNTANT_NAV.find((item) => !item.section && (pathname === item.to || pathname.startsWith(item.to + "/")))
     : items.find((item) => pathname.startsWith(item.to));
 
   return (

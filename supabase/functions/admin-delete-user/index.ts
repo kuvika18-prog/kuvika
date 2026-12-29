@@ -79,6 +79,8 @@ Deno.serve(async (req: Request) => {
       ["accountant_requests", "solicitacoes_contabilista", "contabilista_id", "id"],
       ["accountant_clients", "accountant_clients", "accountant_user_id", "id"],
       ["accountant_clients_linked_by", "accountant_clients", "linked_by", "id"],
+      ["monthly_closings_responsible", "monthly_closings", "accountant_user_id", "id"],
+      ["accountant_transfers_recorded", "accountant_client_transfers", "changed_by", "id"],
       ["accountant_referrals", "accountant_referrals", "accountant_user_id", "id"],
       ["accountant_profile", "accountants", "profile_id", "profile_id"],
       ["company_memberships", "company_members", "user_id", "id"],
