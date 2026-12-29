@@ -550,9 +550,13 @@ async function authorizeAccountantExport(): Promise<boolean> {
     if (!selectedCompany) return toast.error("Seleccione uma empresa antes de editar a natureza.");
     setSaving(true);
     try {
-      const { error } = await supabase.from("receipts").update({
-        categoria_pagamento: nature, aguardando_classificacao: false,
-      }).eq("id", receiptId).eq("company_id", selectedCompany.id);
+      const receipt = receipts.find(item => item.id === receiptId && item.company_id === selectedCompany.id);
+      const { error } = await supabase.rpc("kuvika_accountant_update_receipt_classification", {
+        p_company_id: selectedCompany.id,
+        p_receipt_id: receiptId,
+        p_categoria_pagamento: nature,
+        p_is_organizacao: receipt?.is_organizacao ?? false,
+      });
       if (error) throw error;
       toast.success("Natureza do pagamento actualizada.");
       await load();
@@ -565,8 +569,13 @@ async function authorizeAccountantExport(): Promise<boolean> {
     if (!selectedCompany) return toast.error("Seleccione uma empresa antes de editar o pagador.");
     setSaving(true);
     try {
-      const { error } = await supabase.from("receipts").update({ is_organizacao: isOrganization })
-        .eq("id", receiptId).eq("company_id", selectedCompany.id);
+      const receipt = receipts.find(item => item.id === receiptId && item.company_id === selectedCompany.id);
+      const { error } = await supabase.rpc("kuvika_accountant_update_receipt_classification", {
+        p_company_id: selectedCompany.id,
+        p_receipt_id: receiptId,
+        p_categoria_pagamento: receipt?.categoria_pagamento ?? null,
+        p_is_organizacao: isOrganization,
+      });
       if (error) throw error;
       toast.success("Enquadramento do ordenante actualizado.");
       await load();
