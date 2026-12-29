@@ -81,9 +81,26 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
     .eq("link_status", "ativo");
   if (membershipError) throw membershipError;
 
-  const companyRow = (memberships ?? [])
+  let companyRow = (memberships ?? [])
     .map((membership: any) => membership.companies as CompanyRow | null)
     .find((company: CompanyRow | null) => Boolean(company));
+
+  // A empresa é a fonte canónica da propriedade. Não depender exclusivamente
+  // de company_members para carregar o contexto do proprietário autenticado.
+  if (profileRow.role === "empresa") {
+    const { data: ownedCompanies, error: ownerError } = await supabase
+      .from("companies")
+      .select("*")
+      .eq("owner_user_id", authUser.id)
+      .limit(2);
+    if (ownerError) throw ownerError;
+    if ((ownedCompanies ?? []).length > 1) {
+      throw new Error("Esta conta é proprietária de várias empresas. É necessário seleccionar a empresa antes de continuar.");
+    }
+    if (ownedCompanies?.length === 1) {
+      companyRow = ownedCompanies[0] as CompanyRow;
+    }
+  }
 
   const [whatsappResult, bankAccountsResult, settingsResult] = companyRow
     ? await Promise.all([
@@ -120,7 +137,7 @@ async function loadUserContext(authUser: { id: string }): Promise<User> {
       status: "desconectado", phoneNumber: "", lastConnectedAt: null,
       messagesReceived: 0, receiptsProcessed: 0,
     },
-    session: { userId: user.id, activeRole: user.roles[0] },
+    session: { userId: user.id, activeRole: user.roles[0] ?? "empresa" },
     hydrated: true,
   });
   return user;
@@ -140,11 +157,12 @@ function toReceipt(row: any): Receipt {
   const warnings: string[] = Array.isArray(certificate.warnings) ? certificate.warnings : [];
   const auditSignals = Array.isArray(row.sinais_auditoria) ? row.sinais_auditoria
     : Array.isArray(certificate.signals) ? certificate.signals : [];
-  const auditStatus = ["aprovado", "fraude", "revisao_manual", "talao_antigo"].includes(certificate.status)
+  const auditStatus = ["aprovado", "fraude", "rejeitado", "revisao_manual", "talao_antigo"].includes(certificate.status)
     ? certificate.status as Receipt["auditStatus"] : null;
   // Keep the dashboard vocabulary stable while the database stores the forensic decision as `aprovado`.
   const status: ReceiptStatus = row.status === "aprovado" ? "confirmado"
-    : row.status === "em_analise" ? "pendente" : row.status;
+    : row.status === "em_analise" ? "pendente"
+      : row.status === "duplicate" ? "duplicate" : row.status;
   const checks: Receipt["analysis"]["checks"] = [
     ...findings.map((value: string, index: number) => ({
       id: `finding-${index}`, label: "Verificação", value, state: "ok" as const,
@@ -168,6 +186,9 @@ function toReceipt(row: any): Receipt {
     receivedAt: row.received_at,
     customerName: row.customer_name ?? "Cliente não identificado",
     customerPhone: row.customer_phone ?? "",
+    beneficiaryName: row.beneficiary_name ?? extracted.beneficiary_name ?? null,
+    receiptPayerName: row.receipt_payer_name ?? row.originator_name ?? extracted.originator_name ?? null,
+    whatsappSenderName: row.whatsapp_sender_name ?? row.sender_push_name ?? null,
     bank: (row.bank_code ?? "OUTRO") as BankCode,
     channel: certificate.bank ?? row.payment_method ?? row.bank_code ?? "Não identificado",
     method: row.payment_method ?? "outro",
@@ -178,6 +199,15 @@ function toReceipt(row: any): Receipt {
     auditSignals,
     auditFeedback: row.feedback_humano ?? null,
     reconciliationStatus: row.reconciliation_status ?? "por_conciliar",
+    categoryId: row.category_id ?? null,
+    paymentNature: row.categoria_pagamento ?? null,
+    isOrganization: row.is_organizacao === true,
+    awaitingClassification: row.aguardando_classificacao === true,
+    sourceBankCode: row.source_bank_code ?? null,
+    destinationBankCode: row.destination_bank_code ?? row.bank_code ?? null,
+    compensationStatus: row.compensation_status ?? "unknown",
+    estimatedSettlementFrom: row.estimated_settlement_from ?? null,
+    estimatedSettlementUntil: row.estimated_settlement_until ?? null,
     fileName: row.file_name ?? "Comprovativo",
     fileSizeKb: Math.round(Number(row.file_size_bytes ?? 0) / 1024),
     filePath: row.file_path ?? null,
@@ -199,7 +229,6 @@ function toReceipt(row: any): Receipt {
       stages: [
         { label: "Filtro documental", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
         { label: "Extração e auditoria", at: certificate.checked_at ?? row.received_at, state: "concluido" as const },
-        { label: row.reconciliation_status === "conciliado" ? "Fecho de extrato: Conciliado" : "Fecho de extrato: Aguardando CSV do fim do dia", at: row.reconciliation_status === "conciliado" ? row.updated_at ?? null : null, state: row.reconciliation_status === "conciliado" ? "concluido" as const : "pendente" as const },
       ],
     },
   };
@@ -325,34 +354,53 @@ export const supabaseAuthService: AuthService & {
 export const supabaseDashboardService: DashboardService = {
   async getSummary(): Promise<DashboardSummary> {
     const companyId = currentCompanyId();
-    if (!companyId) return { confirmedToday: 0, confirmedTrend: "—", validated24h: 0, fraudsBlocked: 0, pendingStatement: 0 };
+    if (!companyId) return { confirmedToday: 0, confirmedTrend: "—", validated24h: 0, fraudsBlocked: 0, suspiciousReceipts: 0, pendingStatement: 0 };
+    const now = new Date();
+    const luandaDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Luanda",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now);
+    // Angola uses UTC+1 year-round; build exact local-day boundaries for the "Hoje" KPI.
+    const todayStart = new Date(`${luandaDate}T00:00:00+01:00`).toISOString();
+    const tomorrowDate = new Date(new Date(`${luandaDate}T12:00:00+01:00`).getTime() + 24 * 60 * 60 * 1000);
+    const tomorrowLuandaDate = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Africa/Luanda",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(tomorrowDate);
+    const tomorrowStart = new Date(`${tomorrowLuandaDate}T00:00:00+01:00`).toISOString();
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const [
       { data: receipts, error: receiptsError },
+      { data: confirmedReceipts, error: confirmedReceiptsError },
       { count, error: statementsError },
-      { data: matches, error: matchesError },
     ] = await Promise.all([
       supabase.from("receipts").select("amount,status,received_at").eq("company_id", companyId).gte("received_at", since),
+      // Filtrar na base de dados evita truncagem por limite de linhas e usa a data efectiva de aprovação.
+      // Só usar received_at para registos antigos sem verified_at.
+      supabase.from("receipts").select("amount").eq("company_id", companyId)
+        .eq("status", "confirmado")
+        .or(`and(verified_at.gte.${todayStart},verified_at.lt.${tomorrowStart}),and(verified_at.is.null,received_at.gte.${todayStart},received_at.lt.${tomorrowStart})`),
       supabase.from("bank_statements").select("id", { count: "exact", head: true }).eq("company_id", companyId).neq("status", "processed"),
-      supabase.from("reconciliations").select("bank_transaction_id").eq("company_id", companyId).eq("status", "conciliado").gte("created_at", since),
     ]);
     if (receiptsError) throw receiptsError;
+    if (confirmedReceiptsError) throw confirmedReceiptsError;
     if (statementsError) throw statementsError;
-    if (matchesError) throw matchesError;
     const rows = receipts ?? [];
-    const transactionIds = (matches ?? []).map((match: any) => match.bank_transaction_id).filter(Boolean);
-    let confirmedToday = 0;
-    if (transactionIds.length) {
-      const { data: transactions, error: transactionError } = await supabase
-        .from("bank_transactions").select("amount").in("id", transactionIds);
-      if (transactionError) throw transactionError;
-      confirmedToday = (transactions ?? []).reduce((sum: number, transaction: any) => sum + Number(transaction.amount), 0);
-    }
+    // A consulta já filtrou o estado e a janela de aprovação; somar todas as linhas devolvidas.
+    const confirmedToday = (confirmedReceipts ?? []).reduce(
+      (sum: number, receipt: { amount: number | null }) => sum + Number(receipt.amount ?? 0),
+      0,
+    );
     return {
       confirmedToday,
-      confirmedTrend: "Movimentos conciliados · últimas 24h",
+      confirmedTrend: "Comprovativos aprovados · hoje",
       validated24h: rows.filter((r: any) => r.status === "confirmado" || r.status === "aprovado").length,
-      fraudsBlocked: rows.filter((r: any) => r.status === "fraude").length,
+      fraudsBlocked: rows.filter((r: any) => ["fraude", "rejeitado"].includes(r.status)).length,
+      suspiciousReceipts: rows.filter((r: any) => ["suspeito", "em_analise", "revisao_manual", "talao_antigo"].includes(r.status)).length,
       pendingStatement: count ?? 0,
     };
   },
@@ -366,7 +414,7 @@ export const supabaseDashboardService: DashboardService = {
     if (error) throw error;
     return (data ?? []).map((row: any) => ({
       id: row.id,
-      kind: row.event_type?.includes("fraud") ? "fraude"
+      kind: row.event_type?.includes("fraud") || row.event_type?.includes("receipt_rejected") ? "fraude"
         : row.event_type?.includes("receipt") ? "whatsapp"
         : row.event_type?.includes("reconcil") ? "conciliado" : "validado",
       title: row.event_type ?? "Atividade",
@@ -615,13 +663,14 @@ export const supabaseAccountantService: AccountantService = {
   async listCompanies(): Promise<AccountantCompany[]> {
     const userId = appStore.getState().session?.userId;
     if (!userId) return [];
-    const { data, error } = await supabase.rpc("get_accountant_companies");
+    const { data, error } = await supabase.from("company_members")
+      .select("role, companies!company_members_company_id_fkey!inner(id,trade_name,nif,sector,province)")
+      .eq("user_id", userId).eq("role", "accountant");
     if (error) throw error;
-    return (data ?? []).map((company: any): AccountantCompany => ({
-      id: company.company_id, name: company.trade_name, nif: company.nif,
-      sector: company.sector, province: company.province,
-      movements: 0, progress: 0, status: company.can_operate ? "pendente" : "em_dia",
-      authorized: true, isCurrentAccountant: Boolean(company.can_operate),
+    return (data ?? []).map((item: any): AccountantCompany => ({
+      id: item.companies.id, name: item.companies.trade_name, nif: item.companies.nif,
+      sector: item.companies.sector, province: item.companies.province,
+      movements: 0, progress: 0, status: "pendente", authorized: true,
     }));
   },
   async getMonthlyClose(companyId, year, month): Promise<MonthlyClose> {
@@ -651,7 +700,10 @@ export const supabaseAccountantService: AccountantService = {
     });
     return {
       companyId, year, month, transactions,
-      totalReceived: transactions.reduce((sum, t) => sum + t.amount, 0),
+      totalReceived: transactions.filter((t) => {
+        const source = (receipts ?? []).find((row: any) => row.id === t.id);
+        return source?.status === "confirmado" || source?.status === "aprovado";
+      }).reduce((sum, t) => sum + t.amount, 0),
       totalReconciled: transactions.filter((t) => t.status === "conciliado").reduce((sum, t) => sum + t.amount, 0),
       pendingCount: transactions.filter((t) => t.status === "pendente").length,
       differencesCount: transactions.filter((t) => t.status === "divergencia").length,
