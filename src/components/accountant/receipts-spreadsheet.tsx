@@ -96,7 +96,7 @@ function makeXlsx(rows: Row[], headers: string[]) {
 
 export function ReceiptsSpreadsheet({
   receipts, categories, month, companyName, editable = false, saving = false,
-  onCategoryChange, onPaymentNatureChange, onOrganizationChange, onAuthorizeExport,
+  onCategoryChange, onPaymentNatureChange = async () => undefined, onOrganizationChange = async () => undefined, onAuthorizeExport,
 }: {
   receipts: SpreadsheetReceipt[];
   categories: SpreadsheetCategory[];
@@ -105,8 +105,8 @@ export function ReceiptsSpreadsheet({
   editable?: boolean;
   saving?: boolean;
   onCategoryChange: (receiptId: string, categoryId: string | null) => Promise<void>;
-  onPaymentNatureChange: (receiptId: string, nature: "produto" | "servico" | "outro" | null) => Promise<void>;
-  onOrganizationChange: (receiptId: string, isOrganization: boolean) => Promise<void>;
+  onPaymentNatureChange?: (receiptId: string, nature: "produto" | "servico" | "outro" | null) => Promise<void>;
+  onOrganizationChange?: (receiptId: string, isOrganization: boolean) => Promise<void>;
   onAuthorizeExport: () => Promise<boolean>;
 }) {
   const categoryMap = new Map(categories.map((category) => [category.id, category]));
@@ -186,7 +186,7 @@ export function ReceiptsSpreadsheet({
               <td className="border border-slate-200 px-3 py-2">{row.bank}</td>
               <td className="border border-slate-200 px-3 py-2">{editable ? <select aria-label={"Natureza do pagamento " + row.id} disabled={saving} value={row.paymentNature ?? ""} onChange={event => void onPaymentNatureChange(row.id, (event.target.value || null) as "produto" | "servico" | "outro" | null)} className="rounded-md border border-slate-200 bg-white px-2 py-1.5"><option value="">Não classificado</option><option value="produto">Produto · PGC 71</option><option value="servico">Serviço · PGC 72</option><option value="outro">Outro</option></select> : row.paymentNature === "produto" ? "Produto · PGC 71" : row.paymentNature === "servico" ? "Serviço · PGC 72" : row.paymentNature === "outro" ? "Outro" : "Não classificado"}</td>
               <td className="border border-slate-200 px-3 py-2 text-center">{editable ? <input aria-label={"Pagador organização " + row.id} type="checkbox" disabled={saving} checked={row.isOrganization} onChange={event => void onOrganizationChange(row.id, event.target.checked)} /> : row.isOrganization ? "Sim" : "Não"}</td>
-              <td className="border border-slate-200 px-3 py-2">{editable ? <select aria-label={"Categoria PGC do comprovativo " + row.id} disabled={saving} value={row.categoryId ?? ""} onChange={event => void onCategoryChange(row.id, event.target.value || null)} className="max-w-[240px] rounded-md border border-slate-200 bg-white px-2 py-1.5"><option value="">Sem categoria atribuída</option>{categories.filter(category => category.company_id === row.companyId).map(category => <option key={category.id} value={category.id}>{category.name} / PGC {category.pgc_root_code}</option>)}</select> : row.category}</td>
+              <td className="border border-slate-200 px-3 py-2">{editable ? <select aria-label={"Categoria do comprovativo " + row.id} disabled={saving} value={row.categoryId ?? ""} onChange={event => void onCategoryChange(row.id, event.target.value || null)} className="max-w-[240px] rounded-md border border-slate-200 bg-white px-2 py-1.5"><option value="">Sem categoria atribuída</option>{categories.filter(category => category.company_id === row.companyId).map(category => <option key={category.id} value={category.id}>{category.name} / PGC {category.pgc_root_code}</option>)}</select> : row.category}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.amount)}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.retention)}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.net)}</td>
@@ -197,7 +197,7 @@ export function ReceiptsSpreadsheet({
           </tbody>
         </table>
       </div>
-      <p className="border-t px-4 py-3 text-[11px] text-slate-500">As retenções são estimativas de referência calculadas pelas categorias seleccionadas. Não representam imposto apurado nem retenção confirmada sem validação fiscal pelo contabilista.</p>
+      <p className="border-t px-4 py-3 text-[11px] text-slate-500">A retenção potencial de 6,5% só é estimada para pagamentos classificados como Serviço, superiores a 20.000 Kz e com ordenante marcado como organização. Não representa imposto apurado nem substitui a validação fiscal do contabilista e das exclusões legais aplicáveis.</p>
     </section>
   );
 }
