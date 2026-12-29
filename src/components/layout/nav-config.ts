@@ -4,9 +4,10 @@ import {
   Calculator,
   FileText,
   FileSpreadsheet,
-  Landmark,
   Handshake,
+  Landmark,
   LayoutDashboard,
+  Link2,
   MessageCircle,
   Settings,
   UserCircle,
@@ -18,6 +19,7 @@ export const BUSINESS_NAV = [
   { to: "/app/history", label: "Histórico", crumb: "Histórico", icon: FileText },
   { to: "/app/reconciliation", label: "Conciliação Bancária", crumb: "Conciliação Bancária", icon: Landmark },
   { to: "/app/whatsapp", label: "Conexão WhatsApp", crumb: "Conexão WhatsApp", icon: MessageCircle },
+  { to: "/app/accountant", label: "Contabilista", crumb: "Gestão do Contabilista", icon: Link2 },
   { to: "/app/settings", label: "Configurações", crumb: "Configurações", icon: Settings },
 ] as const satisfies readonly NavItem[];
 
@@ -30,6 +32,8 @@ export const ACCOUNTANT_NAV = [
   { to: "/accountant", section: "reports", label: "Fecho & Relatórios", crumb: "Fecho & Relatórios", icon: FileText },
   { to: "/accountant", section: "partner", label: "Parceria & Comissões", crumb: "Parceria & Comissões", icon: Handshake },
   { to: "/accountant", section: "settings", label: "Configurações", crumb: "Configurações", icon: UserCircle },
+  { to: "/accountant/companies", label: "Empresas vinculadas", crumb: "Empresas vinculadas", icon: Building2 },
+  { to: "/accountant/monthly-close", label: "Fecho Mensal e Arquivo Fiscal", crumb: "Fecho Mensal e Arquivo Fiscal", icon: FileText },
 ] as const satisfies readonly NavItem[];
 
 interface NavItem {
