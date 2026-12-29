@@ -24,7 +24,7 @@ type Receipt = {
   transaction_at: string | null; received_at: string; status: string; reconciliation_status: string;
   file_path: string | null; file_name: string | null; mime_type?: string | null; originator_name: string | null;
   beneficiary_name: string | null; receipt_payer_name: string | null; whatsapp_sender_name: string | null;
-  reference: string | null; fraud_score: number | null; source?: string | null; sender_email?: string | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean; category_id?: string | null; source_bank_code?: string | null; destination_bank_code?: string | null; compensation_status?: string | null; estimated_settlement_from?: string | null; estimated_settlement_until?: string | null;
+  reference: string | null; fraud_score: number | null; source?: string | null; sender_email?: string | null; fiscal_nif?: string | null; fiscal_invoice_number?: string | null; is_archived?: boolean; closing_id?: string | null; is_extemporaneous?: boolean; category_id?: string | null; source_bank_code?: string | null; destination_bank_code?: string | null; compensation_status?: string | null; estimated_settlement_from?: string | null; estimated_settlement_until?: string | null; categoria_pagamento?: "produto" | "servico" | "outro" | null; aguardando_classificacao?: boolean; is_organizacao?: boolean;
 };
 type Rule = { id: string; company_id: string; match_keyword: string; pgc_account_code: string; pgc_account_name: string; tax_type: string | null; is_active: boolean; priority: number };
 type Annotation = { id: string; company_id: string; bank_transaction_id: string | null; receipt_id: string | null; pgc_account_code: string | null; pgc_account_name: string | null; retencao_fonte: boolean; retencao_taxa: number | null; retencao_valor: number | null; valor_bruto: number | null; valor_liquido: number | null; retencao_confirmada: boolean };
@@ -214,7 +214,7 @@ function AccountantPortal() {
       }
       const [tx, rc, ru, an, rq, fp, ba, pg, cats] = await Promise.all([
         supabase.from("bank_transactions").select("id,company_id,bank_code,transaction_at,sender_name,description,reference,amount,currency_code").in("company_id", companyIds).order("transaction_at", { ascending: false }).limit(1500),
-        supabase.from("receipts").select("id,company_id,bank_code,source_bank_code,destination_bank_code,compensation_status,estimated_settlement_from,estimated_settlement_until,category_id,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,mime_type,originator_name,beneficiary_name,receipt_payer_name,whatsapp_sender_name,source,sender_email,reference,fraud_score,fiscal_nif,fiscal_invoice_number,is_archived,closing_id,is_extemporaneous,verified_at").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
+        supabase.from("receipts").select("id,company_id,bank_code,source_bank_code,destination_bank_code,compensation_status,estimated_settlement_from,estimated_settlement_until,category_id,categoria_pagamento,aguardando_classificacao,is_organizacao,amount,transaction_at,received_at,status,reconciliation_status,file_path,file_name,mime_type,originator_name,beneficiary_name,receipt_payer_name,whatsapp_sender_name,source,sender_email,reference,fraud_score,fiscal_nif,fiscal_invoice_number,is_archived,closing_id,is_extemporaneous,verified_at").in("company_id", companyIds).order("received_at", { ascending: false }).limit(1500),
         supabase.from("pgc_classification_rules").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id).order("priority"),
         supabase.from("contabilista_lancamentos").select("*").in("company_id", companyIds).eq("contabilista_id", auth.user.id),
         supabase.from("solicitacoes_contabilista").select("*").eq("contabilista_id", auth.user.id).order("created_at", { ascending: false }).limit(500),
@@ -344,8 +344,10 @@ function AccountantPortal() {
   const monthValidated = monthReceipts.filter(r => r.status === "confirmado" || r.status === "aprovado");
   const monthTotal = monthValidated.filter(r => r.compensation_status !== "pending_compensation").reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
   const monthPotentialRetention = monthValidated.reduce((sum, receipt) => {
-    const category = receiptCategories.find(item => item.id === receipt.category_id && item.company_id === receipt.company_id);
-    return sum + (category?.retention_enabled ? Number(receipt.amount ?? 0) * Number(category.retention_rate) / 100 : 0);
+    const eligible = receipt.categoria_pagamento === "servico"
+      && Number(receipt.amount ?? 0) > 20000
+      && receipt.is_organizacao === true;
+    return sum + (eligible ? Number(receipt.amount ?? 0) * 0.065 : 0);
   }, 0);
   const monthFraud = monthReceipts.filter(r => r.status === "fraude" || Number(r.fraud_score ?? 0) >= 80).length;
   const annualTotal = validatedReceipts.filter(r => r.compensation_status !== "pending_compensation" && new Date(r.transaction_at ?? r.received_at).getFullYear() === new Date().getFullYear()).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
@@ -363,7 +365,12 @@ function AccountantPortal() {
     const expectedNet = roundedGross * 0.935;
     const match = roundedGross > net && Math.abs(expectedNet - net) <= Math.max(2, net * 0.003);
     return { ...t, gross: roundedGross, retained: roundedGross - net, match };
-  }).filter(t => t.match);
+  }).filter(t => t.match).filter(t => {
+    const receipt = monthReceipts.find(r => r.company_id === t.company_id && r.reference && r.reference === t.reference);
+    return receipt?.categoria_pagamento === "servico"
+      && Number(receipt.amount ?? 0) > 20000
+      && receipt.is_organizacao === true;
+  });
 
   async function saveFiscalProfile() {
     if (!selectedCompany) return;
@@ -500,17 +507,22 @@ Movimento: ${dateLabel(tx.transaction_at)} · ${money(tx.amount)} · Referência
       amount: Number(t.amount),
       reference: t.reference ?? t.id,
       status: matchedReceipt?.status ?? "Por conciliar",
+      paymentNature: matchedReceipt?.categoria_pagamento === "produto" ? "Produto"
+        : matchedReceipt?.categoria_pagamento === "servico" ? "Serviço"
+          : matchedReceipt?.categoria_pagamento === "outro" ? "Outro" : "Não classificado",
+      pgcNatureAccount: matchedReceipt?.categoria_pagamento === "produto" ? "71 - Vendas de Produtos"
+        : matchedReceipt?.categoria_pagamento === "servico" ? "72 - Prestações de Serviços" : "",
     };
   });
   const erpColumns = {
-    universal: ["Data Movimento","Descrição","Cliente","NIF","Banco / Conta PGC","Valor (Kz)","Referência"],
-    primavera: ["Data Movimento","Descrição","Entidade","NIF","Conta","Valor","Referência"],
-    sage: ["Date","Details","Customer","Tax Number","Nominal Account","Net Amount","Reference"],
-    phc: ["Data","Documento","Nome","NIF","Conta PGC","Valor","Referência"],
+    universal: ["Data Movimento","Descrição","Cliente","NIF","Banco / Conta PGC","Valor (Kz)","Referência","Natureza do Pagamento","Conta PGC da Natureza"],
+    primavera: ["Data Movimento","Descrição","Entidade","NIF","Conta","Valor","Referência","Natureza do Pagamento","Conta PGC"],
+    sage: ["Date","Details","Customer","Tax Number","Nominal Account","Net Amount","Reference","Payment Nature","PGC Account"],
+    phc: ["Data","Documento","Nome","NIF","Conta PGC","Valor","Referência","Natureza do Pagamento","Conta PGC"],
   } as const;
   const exportHeaders = erpColumns[erpLayout];
   const exportRows = canonicalExportRows.map(row => {
-    const values = [row.date,row.description,row.customer,row.nif,row.account,row.amount,row.reference];
+    const values = [row.date,row.description,row.customer,row.nif,row.account,row.amount,row.reference,row.paymentNature,row.pgcNatureAccount];
     return Object.fromEntries(exportHeaders.map((header,index) => [header,values[index]]));
   });
 
@@ -532,6 +544,35 @@ async function authorizeAccountantExport(): Promise<boolean> {
       return false;
     }
     return true;
+  }
+
+  async function saveReceiptPaymentNature(receiptId: string, nature: "produto" | "servico" | "outro" | null): Promise<void> {
+    if (!selectedCompany) return toast.error("Seleccione uma empresa antes de editar a natureza.");
+    setSaving(true);
+    try {
+      const { error } = await supabase.from("receipts").update({
+        categoria_pagamento: nature, aguardando_classificacao: false,
+      }).eq("id", receiptId).eq("company_id", selectedCompany.id);
+      if (error) throw error;
+      toast.success("Natureza do pagamento actualizada.");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível actualizar a natureza.");
+    } finally { setSaving(false); }
+  }
+
+  async function saveReceiptOrganization(receiptId: string, isOrganization: boolean): Promise<void> {
+    if (!selectedCompany) return toast.error("Seleccione uma empresa antes de editar o pagador.");
+    setSaving(true);
+    try {
+      const { error } = await supabase.from("receipts").update({ is_organizacao: isOrganization })
+        .eq("id", receiptId).eq("company_id", selectedCompany.id);
+      if (error) throw error;
+      toast.success("Enquadramento do ordenante actualizado.");
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível actualizar o enquadramento.");
+    } finally { setSaving(false); }
   }
 
   async function saveReceiptCategory(receiptId: string, categoryId: string | null): Promise<void> {
@@ -699,6 +740,8 @@ async function authorizeAccountantExport(): Promise<boolean> {
           editable
           saving={saving}
           onCategoryChange={saveReceiptCategory}
+          onPaymentNatureChange={saveReceiptPaymentNature}
+          onOrganizationChange={saveReceiptOrganization}
           onAuthorizeExport={authorizeAccountantExport}
         />}
       </section>}
