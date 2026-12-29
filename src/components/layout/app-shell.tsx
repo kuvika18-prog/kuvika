@@ -6,7 +6,7 @@ import {
   LogOut,
   User as UserIcon,
 } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { BrandLogo } from "@/components/shared/brand-logo";
 import { ToneBadge, type Tone } from "@/components/shared/status-badge";
@@ -125,6 +125,13 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
   const { state, isMobile, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [accountantSection, setAccountantSection] = useState("fiscal");
+  useEffect(() => {
+    if (portal !== "contabilista") return;
+    const onSection = (event: Event) => setAccountantSection((event as CustomEvent<string>).detail);
+    window.addEventListener("kuvika:accountant-tab", onSection);
+    return () => window.removeEventListener("kuvika:accountant-tab", onSection);
+  }, [portal]);
   const company = useCurrentCompany();
   const logout = useLogout();
   const items = portal === "empresa" ? BUSINESS_NAV : ACCOUNTANT_NAV;
@@ -149,16 +156,19 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
           <SidebarGroupContent>
             <SidebarMenu className="gap-1">
               {items.map((item) => {
-                const active = pathname.startsWith(item.to);
+                const section = "section" in item ? item.section : undefined;
+                const active = portal === "contabilista"
+                  ? section ? accountantSection === section : pathname === item.to || pathname.startsWith(item.to + "/")
+                  : pathname.startsWith(item.to);
                 return (
-                  <SidebarMenuItem key={item.to}>
+                  <SidebarMenuItem key={section ?? item.to}>
                     <SidebarMenuButton
                       asChild
                       isActive={active}
                       tooltip={item.label}
                       className="h-10 text-sidebar-foreground data-[active=true]:font-medium"
                     >
-                      <Link to={item.to} onClick={() => setOpenMobile(false)}>
+                      <Link to={item.to} onClick={() => { if (portal === "contabilista" && section) window.dispatchEvent(new CustomEvent("kuvika:accountant-tab", { detail: section })); setOpenMobile(false); }}>
                         <item.icon className={cn(active && "text-sidebar-primary")} aria-hidden />
                         <span>{item.label}</span>
                       </Link>
@@ -202,8 +212,17 @@ function PortalSidebar({ portal, user }: { portal: PortalRole; user: User }) {
 
 function Topbar({ portal, user }: { portal: PortalRole; user: User }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [accountantSection, setAccountantSection] = useState("fiscal");
+  useEffect(() => {
+    if (portal !== "contabilista") return;
+    const onSection = (event: Event) => setAccountantSection((event as CustomEvent<string>).detail);
+    window.addEventListener("kuvika:accountant-tab", onSection);
+    return () => window.removeEventListener("kuvika:accountant-tab", onSection);
+  }, [portal]);
   const items = portal === "empresa" ? BUSINESS_NAV : ACCOUNTANT_NAV;
-  const current = items.find((i) => pathname.startsWith(i.to));
+  const current = portal === "contabilista"
+    ? ACCOUNTANT_NAV.find((item) => item.section === accountantSection) ?? ACCOUNTANT_NAV.find((item) => !item.section && (pathname === item.to || pathname.startsWith(item.to + "/")))
+    : items.find((item) => pathname.startsWith(item.to));
 
   return (
     <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-card px-4 md:px-8">
