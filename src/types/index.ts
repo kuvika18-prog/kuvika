@@ -108,6 +108,9 @@ export interface Receipt {
   auditFeedback?: AuditFeedback | null;
   reconciliationStatus?: ReconciliationStatus;
   categoryId?: string | null;
+  paymentNature?: "produto" | "servico" | "outro" | null;
+  isOrganization?: boolean;
+  awaitingClassification?: boolean;
   sourceBankCode?: string | null;
   destinationBankCode?: string | null;
   compensationStatus?: "unknown" | "not_applicable" | "pending_compensation" | "settled";
