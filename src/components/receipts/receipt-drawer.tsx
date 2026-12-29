@@ -89,6 +89,8 @@ function DrawerBody({ receipt, onClose }: { receipt: Receipt; onClose: () => voi
     ["Enviado via WhatsApp por", receipt.whatsappSenderName ?? "Nome de perfil não disponível"],
     ["Valor transferido", receipt.amount > 0 ? formatKz(receipt.amount) : "Por extrair"],
     ["Referência da transação", receipt.reference],
+    ["Natureza do pagamento", receipt.paymentNature === "produto" ? "Produto · PGC 71" : receipt.paymentNature === "servico" ? "Serviço · PGC 72" : receipt.paymentNature === "outro" ? "Outro" : receipt.awaitingClassification ? "A aguardar classificação" : "Não classificado"],
+    ["Ordenante é organização", receipt.isOrganization ? "Sim" : "Não identificado como organização"],
     ["Verificação de duplicados", a.duplicateCheck],
     ["Correspondência com extrato", a.bankMatch],
   ];
