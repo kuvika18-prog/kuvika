@@ -66,7 +66,7 @@ function ReceiptsPage() {
               <TableHeader><TableRow>
                 <TableHead>Data / Hora</TableHead><TableHead>Cliente</TableHead><TableHead>Banco</TableHead>
                 <TableHead>Referência</TableHead><TableHead className="text-right">Valor</TableHead>
-                <TableHead>Estado</TableHead><TableHead>Categoria / PGC</TableHead><TableHead className="text-right">Ações</TableHead>
+                <TableHead>Estado</TableHead><TableHead>Natureza / PGC</TableHead><TableHead className="text-right">Ações</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {filtered.map((r) => <TableRow key={r.id}>
@@ -75,6 +75,7 @@ function ReceiptsPage() {
                   <TableCell>{r.bank}</TableCell><TableCell className="tnum">{r.reference}</TableCell>
                   <TableCell className="tnum text-right">{r.amount > 0 ? formatKz(r.amount) : "Por extrair"}</TableCell>
                   <TableCell>{r.compensationStatus === "pending_compensation" ? <span className="inline-flex rounded-full bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800">Válido · Aguardando compensação</span> : r.auditStatus === "aprovado" ? <ToneBadge tone="success" icon={Check}>Aprovado Automático</ToneBadge> : <ReceiptStatusBadge status={r.status} />}</TableCell>
+                  <TableCell>{r.paymentNature === "produto" ? "Produto · PGC 71" : r.paymentNature === "servico" ? "Serviço · PGC 72" : r.paymentNature === "outro" ? "Outro" : r.awaitingClassification ? "A aguardar classificação" : "Não classificado"}</TableCell>
                   <TableCell className="text-right"><Button variant="outline" size="sm" onClick={() => setOpenId(r.id)}>Abrir análise</Button></TableCell>
                 </TableRow>)}
               </TableBody>
