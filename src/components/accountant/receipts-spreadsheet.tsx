@@ -14,6 +14,8 @@ export type SpreadsheetReceipt = {
   reconciliation_status: string;
   compensation_status?: string | null;
   category_id?: string | null;
+  categoria_pagamento?: "produto" | "servico" | "outro" | null;
+  is_organizacao?: boolean;
   originator_name: string | null;
   receipt_payer_name: string | null;
   whatsapp_sender_name: string | null;
@@ -43,6 +45,8 @@ type Row = {
   status: string;
   companyId: string;
   categoryId: string | null;
+  paymentNature: "produto" | "servico" | "outro" | null;
+  isOrganization: boolean;
   source: string;
 };
 
@@ -70,7 +74,7 @@ function excelColumn(index: number) {
 }
 function makeXlsx(rows: Row[], headers: string[]) {
   const values = [headers, ...rows.map((row) => [
-    row.date, row.time, row.customer, row.bank, row.category, row.amount, row.retention, row.net, row.status, row.source,
+    row.date, row.time, row.customer, row.bank, row.paymentNature, row.isOrganization ? "Sim" : "Não", row.category, row.amount, row.retention, row.net, row.status, row.source,
   ])];
   const sheetRows = values.map((row, rowIndex) => {
     const cells = row.map((value, columnIndex) => {
@@ -92,7 +96,7 @@ function makeXlsx(rows: Row[], headers: string[]) {
 
 export function ReceiptsSpreadsheet({
   receipts, categories, month, companyName, editable = false, saving = false,
-  onCategoryChange, onAuthorizeExport,
+  onCategoryChange, onPaymentNatureChange, onOrganizationChange, onAuthorizeExport,
 }: {
   receipts: SpreadsheetReceipt[];
   categories: SpreadsheetCategory[];
@@ -101,6 +105,8 @@ export function ReceiptsSpreadsheet({
   editable?: boolean;
   saving?: boolean;
   onCategoryChange: (receiptId: string, categoryId: string | null) => Promise<void>;
+  onPaymentNatureChange: (receiptId: string, nature: "produto" | "servico" | "outro" | null) => Promise<void>;
+  onOrganizationChange: (receiptId: string, isOrganization: boolean) => Promise<void>;
   onAuthorizeExport: () => Promise<boolean>;
 }) {
   const categoryMap = new Map(categories.map((category) => [category.id, category]));
@@ -110,7 +116,10 @@ export function ReceiptsSpreadsheet({
       const at = new Date(receipt.transaction_at ?? receipt.received_at);
       const category = receipt.category_id ? categoryMap.get(receipt.category_id) : undefined;
       const amount = Number(receipt.amount ?? 0);
-      const retention = category?.retention_enabled ? Math.round(amount * Number(category.retention_rate) / 100 * 100) / 100 : 0;
+      const paymentNature = receipt.categoria_pagamento ?? null;
+      const isOrganization = receipt.is_organizacao === true;
+      const retentionEligible = paymentNature === "servico" && amount > 20000 && isOrganization;
+      const retention = retentionEligible ? Math.round(amount * 0.065 * 100) / 100 : 0;
       const status = receipt.reconciliation_status === "conciliado" ? "Conciliado com Extrato"
         : receipt.compensation_status === "pending_compensation" ? "Em Compensação"
           : "Confirmado";
@@ -123,6 +132,7 @@ export function ReceiptsSpreadsheet({
         category: category ? category.name + " / PGC " + category.pgc_root_code : "Sem categoria atribuída",
         amount, retention, net: Math.round((amount - retention) * 100) / 100, status,
         companyId: receipt.company_id, categoryId: receipt.category_id ?? null,
+        paymentNature, isOrganization,
         source: receipt.source === "email" ? "E-mail" + (receipt.sender_email ? " · " + receipt.sender_email : "")
           : receipt.source === "whatsapp" ? "WhatsApp" + (receipt.whatsapp_sender_name ? " · " + receipt.whatsapp_sender_name : "")
             : "Origem não identificada",
@@ -131,13 +141,15 @@ export function ReceiptsSpreadsheet({
   const totals = rows.reduce((sum, row) => ({
     gross: sum.gross + row.amount, retention: sum.retention + row.retention, net: sum.net + row.net,
   }), { gross: 0, retention: 0, net: 0 });
-  const headers = ["Data", "Hora", "Nome do Ordenante/Cliente", "Banco Identificado (Origem → Destino)", "Categoria / Conta PGC", "Valor Transferido (Kz)", "Descontos / Retenção (Kz)", "Valor Líquido (Kz)", "Status", "Origem / Remetente"];
+  const headers = ["Data", "Hora", "Nome do Ordenante/Cliente", "Banco Identificado (Origem → Destino)", "Natureza / Conta PGC", "Pagador é organização?", "Categoria / Conta PGC", "Valor Transferido (Kz)", "Retenção 6,5% potencial (Kz)", "Valor Líquido estimado (Kz)", "Status", "Origem / Remetente"];
   const fmt = (value: number) => new Intl.NumberFormat("pt-AO", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 
   const exportCsv = async () => {
     if (!(await onAuthorizeExport())) return;
     const body = rows.map((row) => [
-      row.date, row.time, row.customer, row.bank, row.category, fmt(row.amount), fmt(row.retention), fmt(row.net), row.status, row.source,
+      row.date, row.time, row.customer, row.bank,
+      row.paymentNature === "produto" ? "Produto · PGC 71" : row.paymentNature === "servico" ? "Serviço · PGC 72" : row.paymentNature === "outro" ? "Outro" : "Não classificado",
+      row.isOrganization ? "Sim" : "Não", row.category, fmt(row.amount), fmt(row.retention), fmt(row.net), row.status, row.source,
     ]);
     const csv = "\uFEFF" + [headers.map(csvCell).join(";"), ...body.map((row) => row.map(csvCell).join(";"))].join("\r\n");
     download(new Blob([csv], { type: "text/csv;charset=utf-8" }), "kuvika-comprovativos-" + safeName(companyName) + "-" + month + ".csv");
@@ -164,7 +176,7 @@ export function ReceiptsSpreadsheet({
         <div><p className="text-xs text-slate-500">Total líquido estimado</p><p className="font-semibold tabular-nums">{fmt(totals.net)} Kz</p></div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1450px] border-collapse text-xs">
+        <table className="w-full min-w-[1750px] border-collapse text-xs">
           <thead className="bg-slate-100 text-left text-slate-700"><tr>{headers.map((header) => <th key={header} className="border border-slate-200 px-3 py-3 font-semibold">{header}</th>)}</tr></thead>
           <tbody>
             {rows.map((row, index) => <tr key={row.id} className={index % 2 ? "bg-slate-50" : "bg-white"}>
@@ -172,14 +184,16 @@ export function ReceiptsSpreadsheet({
               <td className="border border-slate-200 px-3 py-2 tabular-nums">{row.time}</td>
               <td className="border border-slate-200 px-3 py-2">{row.customer}</td>
               <td className="border border-slate-200 px-3 py-2">{row.bank}</td>
-              <td className="border border-slate-200 px-3 py-2">{editable ? <select aria-label={"Categoria do comprovativo " + row.id} disabled={saving} value={row.categoryId ?? ""} onChange={event => void onCategoryChange(row.id, event.target.value || null)} className="max-w-[240px] rounded-md border border-slate-200 bg-white px-2 py-1.5"><option value="">Sem categoria atribuída</option>{categories.filter(category => category.company_id === row.companyId).map(category => <option key={category.id} value={category.id}>{category.name} / PGC {category.pgc_root_code}</option>)}</select> : row.category}</td>
+              <td className="border border-slate-200 px-3 py-2">{editable ? <select aria-label={"Natureza do pagamento " + row.id} disabled={saving} value={row.paymentNature ?? ""} onChange={event => void onPaymentNatureChange(row.id, (event.target.value || null) as "produto" | "servico" | "outro" | null)} className="rounded-md border border-slate-200 bg-white px-2 py-1.5"><option value="">Não classificado</option><option value="produto">Produto · PGC 71</option><option value="servico">Serviço · PGC 72</option><option value="outro">Outro</option></select> : row.paymentNature === "produto" ? "Produto · PGC 71" : row.paymentNature === "servico" ? "Serviço · PGC 72" : row.paymentNature === "outro" ? "Outro" : "Não classificado"}</td>
+              <td className="border border-slate-200 px-3 py-2 text-center">{editable ? <input aria-label={"Pagador organização " + row.id} type="checkbox" disabled={saving} checked={row.isOrganization} onChange={event => void onOrganizationChange(row.id, event.target.checked)} /> : row.isOrganization ? "Sim" : "Não"}</td>
+              <td className="border border-slate-200 px-3 py-2">{editable ? <select aria-label={"Categoria PGC do comprovativo " + row.id} disabled={saving} value={row.categoryId ?? ""} onChange={event => void onCategoryChange(row.id, event.target.value || null)} className="max-w-[240px] rounded-md border border-slate-200 bg-white px-2 py-1.5"><option value="">Sem categoria atribuída</option>{categories.filter(category => category.company_id === row.companyId).map(category => <option key={category.id} value={category.id}>{category.name} / PGC {category.pgc_root_code}</option>)}</select> : row.category}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.amount)}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.retention)}</td>
               <td className="border border-slate-200 px-3 py-2 text-right tabular-nums">{fmt(row.net)}</td>
               <td className="border border-slate-200 px-3 py-2">{row.status}</td>
               <td className="border border-slate-200 px-3 py-2">{row.source}</td>
             </tr>)}
-            {!rows.length && <tr><td colSpan={10} className="border border-slate-200 px-4 py-10 text-center text-slate-500">Ainda não existem comprovativos validados neste período.</td></tr>}
+            {!rows.length && <tr><td colSpan={12} className="border border-slate-200 px-4 py-10 text-center text-slate-500">Ainda não existem comprovativos validados neste período.</td></tr>}
           </tbody>
         </table>
       </div>
